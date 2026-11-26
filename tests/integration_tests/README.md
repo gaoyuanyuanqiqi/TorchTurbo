@@ -131,7 +131,7 @@ TestCaseSpec(
 | `test_name` / `test_descr` | 用例目录及运行时说明 |
 | `framework` / `mode` | 训练框架及执行模式；当前 mode 只支持 `train` |
 | `test_type` | 初始模型或训练状态从哪里来，见下节 |
-| `platform` / `ngpu` | 所需平台和设备数；CPU 用例的 ngpu 表示 rank 数 |
+| `device` / `ngpu` | 所需设备类型和设备数；CPU 用例的 ngpu 表示 rank 数 |
 | `compare` / `metrics` | 是否比较指标，以及每项指标的 atol、rtol |
 新增用例时，创建目录及 YAML，再加入对应的 suite
 ### 现有三个 case
@@ -157,20 +157,20 @@ TestCaseSpec(
 | 参数 | 含义 |
 | --- | --- |
 | `--suite` | suite 模块名，当前为 `base_suite` |
-| `--platform` | 选择 `cpu` 或 `npu` 用例 |
+| `--device` | 选择 `cpu` 或 `npu` 用例 |
 | `--ngpu` | 可用设备数，CPU 时表示可用 rank 数 |
 | `--test_name` | 精确用例名；默认 `all`，运行该平台下设备数满足要求的用例 |
 实际进程数取自 YAML 的 `LAUNCH_ARGS.nproc_per_node`；仅改 `--ngpu` 不会改变训练规模。当前串行执行用例，遇到失败即停止。
 ### CPU
 需要自行准备 cpu 侧运行环境：
 ```bash
-bash tests/integration_tests/run_tests.sh --suite base_suite --platform cpu --ngpu 2 --test_name qwen3_5_moe/sft_2cpu
+bash tests/integration_tests/run_tests.sh --suite base_suite --device cpu --ngpu 2 --test_name qwen3_5_moe/sft_2cpu
 ```
 ### NPU
 脚本会自行调用仓库里的 `internal/scripts/runs/<模型>/install_*_deps.sh` 安装依赖。
 Bailing 单机 16 卡：
 ```bash
-bash tests/integration_tests/run_tests.sh --suite base_suite --platform npu --ngpu 16 --test_name bailing_v3/sft_16npu
+bash tests/integration_tests/run_tests.sh --suite base_suite --device npu --ngpu 16 --test_name bailing_v3/sft_16npu
 ```
 Golden Value 比较通过后会打印输出 `Regression passed` 来说明数值对比通过。
 ## 现开发情况

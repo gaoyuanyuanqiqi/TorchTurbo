@@ -26,7 +26,6 @@ def matrix_outputs(
             "image_ref": job.runtime.image.ref,
             "device": job.runtime.device,
             "target": job.runtime.target,
-            "runner_variable": runner.runner_variable,
             "runner": runner.runner,
             "container_options": runner.container_options,
             "timeout_minutes": job.timeout_minutes,

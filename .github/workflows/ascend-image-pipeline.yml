@@ -123,10 +123,10 @@ jobs:
 
           python3 -m scripts.ci.execution.producer.cli plan \
             --root "$GITHUB_WORKSPACE" \
-            --scope pull_request \
+            --ci-type pull_request \
             --change-mode code \
-            --targets "$TARGETS" \
-            --image "$IMAGE_ID" \
+            --target-filter "$TARGETS" \
+            --image-filter "$IMAGE_ID" \
             --image-ref "$IMAGE_ID=$IMAGE_REF" \
             --output "$RUNNER_TEMP/ci-plan/plan.json" \
             --github-output "$GITHUB_OUTPUT"
@@ -176,7 +176,7 @@ jobs:
       max-parallel: ${{ fromJSON(vars.CI_CONTAINER_MAX_PARALLEL || '2') }}
       matrix:
         include: ${{ fromJSON(needs.build.outputs.container_jobs) }}
-    runs-on: ${{ vars[matrix.runner_variable] || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
     container:
       image: ${{ needs.build.outputs.ref }}
@@ -197,7 +197,7 @@ jobs:
 
       - name: execute
         env:
-          RUNNER_LABEL: ${{ vars[matrix.runner_variable] || matrix.runner }}
+          RUNNER_LABEL: ${{ matrix.runner }}
           CI_VENV_ROOT: /tmp/turbo-ci-venv
         run: |
           result_root="$RUNNER_TEMP/ci-result"

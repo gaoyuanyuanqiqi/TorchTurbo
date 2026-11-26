@@ -96,7 +96,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m scripts.ci.execution.producer.cli plan \
-            --scope pull_request --change-mode code --targets cpu \
+            --ci-type pull_request --change-mode code --target-filter cpu \
             --output "$RUNNER_TEMP/ci-plan/plan.json"
 
       - name: Upload plan
@@ -117,7 +117,7 @@ jobs:
       max-parallel: 5
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.cpu_jobs) }}
-    runs-on: ${{ vars[matrix.runner_variable] || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
     steps:
       - uses: actions/checkout@v4
@@ -142,7 +142,7 @@ jobs:
 
       - name: execute
         env:
-          RUNNER_LABEL: ${{ vars[matrix.runner_variable] || matrix.runner }}
+          RUNNER_LABEL: ${{ matrix.runner }}
           CI_VENV_ROOT: ${{ runner.temp }}/turbo-ci-venv
         run: |
           set -euo pipefail

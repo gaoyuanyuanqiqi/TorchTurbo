@@ -195,7 +195,7 @@ def test_compare_false_does_not_require_golden(tmp_path: Path) -> None:
         "cases": [{
             "case_id": "case",
             "framework": "swift",
-            "platform": "cpu",
+            "device": "cpu",
             "ranks": 1,
             "compare": False,
             "update_golden": False,
@@ -219,7 +219,7 @@ def test_compare_requires_existing_golden(tmp_path: Path) -> None:
         "cases": [{
             "case_id": "case",
             "framework": "swift",
-            "platform": "cpu",
+            "device": "cpu",
             "ranks": 1,
             "compare": True,
             "update_golden": False,

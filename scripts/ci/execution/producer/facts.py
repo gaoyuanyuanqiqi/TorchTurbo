@@ -49,8 +49,7 @@ class IntegrationFact:
     suite: str
     case_id: str
     framework: str
-    platform: str
-    targets: tuple[str, ...]
+    device: str
     ranks: int
 
 
@@ -352,8 +351,7 @@ def _integration_case_fact(
         suite=suite_name,
         case_id=case_id,
         framework=str(case_payload.get("framework") or ""),
-        platform=str(case_payload.get("platform") or ""),
-        targets=tuple(case_payload.get("targets") or ()),
+        device=str(case_payload.get("device") or ""),
         ranks=ranks,
     ), issues
 

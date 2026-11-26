@@ -54,7 +54,7 @@ def test_normal_pr_workflow_plans_runtime_images(repo_root: Path) -> None:
         "docker/**/Dockerfile*",
     ]
     assert triggers["workflow_call"]["inputs"]["image_id"]["default"] == ""
-    assert triggers["workflow_call"]["inputs"]["targets"]["default"] == ""
+    assert triggers["workflow_call"]["inputs"]["target_filter"]["default"] == ""
     assert "scripts.ci.image.cli build " not in dumped
     assert "scripts.ci.image.cli promote " not in dumped
     assert "SWR_USERNAME" not in dumped
@@ -75,16 +75,16 @@ def test_normal_pr_workflow_plans_runtime_images(repo_root: Path) -> None:
     classify = _step(jobs["plan"], "changes")
     assert "scripts.ci.tools.changed_files" in classify["run"]
     assert "--diff-filter=AM" in classify["run"]
-    assert "printf 'change_mode=%s\\nscope=%s\\n'" in classify["run"]
+    assert "printf 'change_mode=%s\\nci_type=%s\\n'" in classify["run"]
     assert "ci-changed-files.txt" not in classify["run"]
     assert "delegated" not in classify["run"]
 
     publish = _step(jobs["plan"], "plan")
     assert "--image-ref" in publish["run"]
-    assert 'ARGS+=(--image "$CI_IMAGE_ID")' in publish["run"]
+    assert 'ARGS+=(--image-filter "$CI_IMAGE_ID")' in publish["run"]
     assert 'ARGS+=(--image-ref "$CI_IMAGE_ID=$CI_IMAGE_REF")' in publish["run"]
-    assert '--target-job "$CI_TARGET_JOB"' in publish["run"]
-    assert '--targets "$CI_TARGETS"' in publish["run"]
+    assert '--job-filter "$CI_JOB_FILTER"' in publish["run"]
+    assert '--target-filter "$CI_TARGET_FILTER"' in publish["run"]
     assert '--github-output "$GITHUB_OUTPUT"' in publish["run"]
     assert "matrix-output" not in publish["run"]
     assert "--fail-code" not in publish["run"]
@@ -165,7 +165,7 @@ def test_image_pr_separates_change_kind_image_selection_and_cpu_preflight(
     assert "*:image_only|*:mixed" in select["run"]
     assert all(step.get("id") != "changes" for step in jobs["plan"]["steps"])
     assert cpu["if"] == "steps.images.outputs.change_kind == 'mixed'"
-    assert "--targets cpu" in cpu["run"]
+    assert "--target-filter cpu" in cpu["run"]
     assert jobs["plan"]["outputs"]["cpu_jobs"].endswith("|| '[]' }}")
     assert jobs["plan"]["outputs"]["cpu_job_count"].endswith("|| '0' }}")
 
@@ -233,7 +233,7 @@ def test_image_pr_approval_precedes_pr_checkout(repo_root: Path) -> None:
     assert cpu_checkout["with"]["allow-unsafe-pr-checkout"] is True
 
 
-def test_image_pipeline_builds_one_candidate_and_reuses_pr_scope(
+def test_image_pipeline_builds_one_candidate_and_reuses_pr_profile(
     repo_root: Path,
 ) -> None:
     document = _workflow(repo_root, "ascend-image-pipeline.yml")
@@ -278,9 +278,9 @@ def test_image_pipeline_builds_one_candidate_and_reuses_pr_scope(
         step for step in build["steps"]
         if step.get("name") == "plan candidate tests"
     )
-    assert '--image "$IMAGE_ID"' in plan["run"]
+    assert '--image-filter "$IMAGE_ID"' in plan["run"]
     assert '--image-ref "$IMAGE_ID=$IMAGE_REF"' in plan["run"]
-    assert "--targets \"$TARGETS\"" in plan["run"]
+    assert "--target-filter \"$TARGETS\"" in plan["run"]
     assert "--github-output \"$GITHUB_OUTPUT\"" in plan["run"]
     assert "ci-matrix-output" not in plan["run"]
     assert "mkdir -p" not in plan["run"]
@@ -360,19 +360,19 @@ def test_ci_yaml_uses_one_environment_inline_model(repo_root: Path) -> None:
     )
 
     assert "schema_version" not in document
-    assert list(document["scopes"]) == ["pull_request", "nightly"]
+    assert list(document["test_profiles"]) == ["pull_request", "nightly"]
     assert "environments" not in document
     assert "lanes" not in document["resources"]
-    assert "image_pr" not in document["scopes"]
-    assert document["resources"]["images"]["npu-a3-cann90"]["build"] == {
+    assert "image_pr" not in document["test_profiles"]
+    assert document["resources"]["images"]["npu-a3"]["cann90"]["build"] == {
         "dockerfile": "docker/npu/Dockerfile_aarch64",
         "platform": "linux/arm64",
         "revision": 1,
         "ci_build_args": {"GIT_HTTP_USER_AGENT": "git/2.56.1"},
     }
     assert {
-        selection["environment"]["image"]
-        for selection in document["scopes"]["pull_request"]
+        selection["image"]
+        for selection in document["test_profiles"]["pull_request"]
     } == {"cpu-default", "npu-a3-cann90"}
 
 

@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 from scripts.ci.contracts.base import GitSource  # noqa: E402
 from scripts.ci.execution.producer.config import (  # noqa: E402
     CiConfig,
-    Scope,
+    TestProfile,
     bind_image_refs,
     load_config,
 )
@@ -21,7 +21,11 @@ from scripts.ci.execution.producer.facts import (  # noqa: E402
     TestFacts,
     load_facts,
 )
-from scripts.ci.execution.producer.planner import build_plan, source_for  # noqa: E402
+from scripts.ci.execution.producer.planner import (  # noqa: E402
+    PlanOptions,
+    build_plan,
+    source_for,
+)
 
 
 @pytest.fixture(scope="session")
@@ -56,20 +60,24 @@ def source(repo_root: Path) -> GitSource:
 
 
 @pytest.fixture(scope="session")
-def pr_scope(config: CiConfig) -> Scope:
-    return config.scope("pull_request")
+def pr_profile(config: CiConfig) -> TestProfile:
+    return config.test_profile("pull_request")
 
 
 @pytest.fixture(scope="session")
-def nightly_scope(config: CiConfig) -> Scope:
-    return config.scope("nightly")
+def nightly_profile(config: CiConfig) -> TestProfile:
+    return config.test_profile("nightly")
 
 
 @pytest.fixture(scope="session")
 def pr_plan(config: CiConfig, facts: TestFacts, source: GitSource):
-    return build_plan(config, facts, "pull_request", source)
+    return build_plan(
+        config, facts, PlanOptions(ci_type="pull_request", git_source=source)
+    )
 
 
 @pytest.fixture(scope="session")
 def nightly_plan(config: CiConfig, facts: TestFacts, source: GitSource):
-    return build_plan(config, facts, "nightly", source)
+    return build_plan(
+        config, facts, PlanOptions(ci_type="nightly", git_source=source)
+    )

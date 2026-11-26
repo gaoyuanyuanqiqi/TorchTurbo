@@ -13,31 +13,30 @@ def _write_two_image_repo(root: Path) -> Path:
     config.parent.mkdir(parents=True)
     document = {
         "resources": {
-            "targets": {
-                "npu-a3": {"device": "npu"},
-                "npu-a5": {"device": "npu"},
-            },
+            "devices": {"npu": ["npu-a3", "npu-a5"]},
             "images": {
-                "npu-a3-cann90": {
-                    "target": "npu-a3",
-                    "kind": "container",
-                    "build": {
-                        "dockerfile": "docker/npu/Dockerfile_aarch64",
-                        "platform": "linux/arm64",
-                    },
-                    "publish": {
-                        "ref": "registry.example/team/image:cann9.0.0-a3-base",
+                "npu-a3": {
+                    "cann90": {
+                        "kind": "container",
+                        "build": {
+                            "dockerfile": "docker/npu/Dockerfile_aarch64",
+                            "platform": "linux/arm64",
+                        },
+                        "publish": {
+                            "ref": "registry.example/team/image:cann9.0.0-a3-base",
+                        },
                     },
                 },
-                "npu-a5-cann90": {
-                    "target": "npu-a5",
-                    "kind": "container",
-                    "build": {
-                        "dockerfile": "docker/npu-a5/Dockerfile_a5",
-                        "platform": "linux/arm64",
-                    },
-                    "publish": {
-                        "ref": "registry.example/team/image:cann9.0.0-a5-base",
+                "npu-a5": {
+                    "cann90": {
+                        "kind": "container",
+                        "build": {
+                            "dockerfile": "docker/npu-a5/Dockerfile_a5",
+                            "platform": "linux/arm64",
+                        },
+                        "publish": {
+                            "ref": "registry.example/team/image:cann9.0.0-a5-base",
+                        },
                     },
                 },
             },
@@ -112,8 +111,7 @@ def test_multiple_changed_dockerfiles_produce_multiple_images(tmp_path: Path) ->
 def test_new_image_with_new_dockerfile_is_selected(tmp_path: Path) -> None:
     config = _write_two_image_repo(tmp_path)
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
-    document["resources"]["images"]["npu-a3-cann92"] = {
-        "target": "npu-a3",
+    document["resources"]["images"]["npu-a3"]["cann92"] = {
         "kind": "container",
         "build": {
             "dockerfile": "docker/npu-cann92/Dockerfile",

@@ -13,8 +13,8 @@ from ..tools.changed_files import is_dockerfile_path, normalize_repo_path
 
 CI_CONFIG_PATH = Path("scripts/ci/config/ci.yml")
 _IMAGE_TAG_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
-_CONTAINER_IMAGE_KEYS = {"target", "kind", "ref", "build", "publish"}
-_HOST_IMAGE_KEYS = {"target", "kind", "ref"}
+_CONTAINER_IMAGE_KEYS = {"kind", "ref", "build", "publish"}
+_HOST_IMAGE_KEYS = {"kind", "ref"}
 _BUILD_KEYS = {"dockerfile", "platform", "revision", "ci_build_args"}
 _PUBLISH_KEYS = {"ref"}
 
@@ -93,22 +93,14 @@ def _reject_unknown_keys(value: Mapping[str, Any], allowed: set[str], where: str
         raise ImageError(f"{where} has unknown field(s): {', '.join(unknown)}")
 
 
-def _target_name(image: Mapping[str, Any], where: str, targets: Mapping[str, Any]) -> str:
-    target = _as_text(image.get("target"), f"{where}.target")
-    if not isinstance(targets.get(target), dict):
-        raise ImageError(f"resources.targets.{target} must be a mapping")
-    return target
-
-
 def _image_spec(
     root: Path,
     image_id: str,
+    target: str,
+    where: str,
     image: Mapping[str, Any],
-    targets: Mapping[str, Any],
 ) -> ImageSpec:
-    where = f"resources.images.{image_id}"
     _reject_unknown_keys(image, _CONTAINER_IMAGE_KEYS, where)
-    target_name = _target_name(image, where, targets)
     build_where = f"{where}.build"
     build = _as_mapping(image.get("build"), build_where)
     _reject_unknown_keys(build, _BUILD_KEYS, build_where)
@@ -130,7 +122,7 @@ def _image_spec(
     )
     return ImageSpec(
         image_id=image_id,
-        target=target_name,
+        target=target,
         repository=repository,
         alias=alias,
         dockerfile=dockerfile,
@@ -140,35 +132,64 @@ def _image_spec(
     )
 
 
-def _read_resources(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+def _read_resources(root: Path) -> list[tuple[str, str, str, Any]]:
     try:
         document = yaml.safe_load((root / CI_CONFIG_PATH).read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise ImageError(f"cannot read {CI_CONFIG_PATH}: {exc}") from exc
     config = _as_mapping(document, "ci")
     resources = _as_mapping(config.get("resources"), "resources")
-    targets = _as_mapping(resources.get("targets"), "resources.targets")
+    devices = _as_mapping(resources.get("devices"), "resources.devices")
+    targets: dict[str, str] = {}
+    for device, names in devices.items():
+        where = f"resources.devices.{device}"
+        if not isinstance(names, list):
+            raise ImageError(f"{where} must be a target list")
+        for name in names:
+            target = _as_text(name, where)
+            if target in targets:
+                raise ImageError(f"duplicate target {target!r}")
+            targets[target] = str(device)
     images = _as_mapping(resources.get("images"), "resources.images")
-    return targets, images
+    entries: list[tuple[str, str, str, Any]] = []
+    seen: set[str] = set()
+    for target_key, variants in images.items():
+        target = _as_text(target_key, "resources.images target")
+        where = f"resources.images.{target}"
+        if target not in targets:
+            raise ImageError(f"{where} has unknown target {target!r}")
+        rows = _as_mapping(variants, where)
+        for variant_key, raw_image in rows.items():
+            variant = _as_text(variant_key, f"{where} version")
+            image_id = f"{target}-{variant}"
+            if image_id in seen:
+                raise ImageError(f"duplicate image ID {image_id!r}")
+            seen.add(image_id)
+            entries.append((
+                image_id,
+                target,
+                f"{where}.{variant}",
+                raw_image,
+            ))
+    return entries
 
 
 def _load_entries(root: Path) -> list[tuple[RuntimeImage, ImageSpec | None]]:
-    targets, images = _read_resources(root)
+    images = _read_resources(root)
     entries: list[tuple[RuntimeImage, ImageSpec | None]] = []
     by_dockerfile: dict[str, str] = {}
-    for image_id, raw_image in images.items():
-        where = f"resources.images.{image_id}"
+    for image_id, target, where, raw_image in images:
         image = _as_mapping(raw_image, where)
         if image.get("kind") == "host":
             _reject_unknown_keys(image, _HOST_IMAGE_KEYS, where)
             entries.append((RuntimeImage(
-                image_id, _target_name(image, where, targets), "host",
+                image_id, target, "host",
                 _as_text(image.get("ref"), f"{where}.ref"),
             ), None))
             continue
         if image.get("kind") != "container":
             raise ImageError(f"{where}.kind must be host or container")
-        spec = _image_spec(root, image_id, image, targets)
+        spec = _image_spec(root, image_id, target, where, image)
         previous = by_dockerfile.get(spec.dockerfile)
         if previous is not None:
             raise ImageError(f"dockerfile {spec.dockerfile!r} maps to both {previous!r} and {image_id!r}")

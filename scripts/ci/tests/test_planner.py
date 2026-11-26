@@ -23,11 +23,12 @@ from scripts.ci.execution.producer.config import (
     CiConfig,
     CiRunner,
     CiTarget,
-    ScopeSelection,
+    ProfileSelection,
 )
 from scripts.ci.execution.producer.facts import TestFacts
 from scripts.ci.execution.producer.planner import (
     PlanError,
+    PlanOptions,
     _marker,
     _task_group,
     build_plan,
@@ -40,6 +41,14 @@ from scripts.ci.tools.json_io import write_json
 
 DIGEST = "sha256:" + "b" * 64
 REF = f"registry.example/team/image@{DIGEST}"
+
+
+def _build_plan(config, facts, source, ci_type="pull_request", **options):
+    return build_plan(
+        config,
+        facts,
+        PlanOptions(ci_type=ci_type, git_source=source, **options),
+    )
 
 
 def _with_plan_id(plan: ExecutionPlan) -> ExecutionPlan:
@@ -106,17 +115,19 @@ def _assert_matches(
     output = planner_output_for(
         config,
         facts,
-        ci_type=plan.ci_type,
-        change_mode=plan.change_mode,
-        git_source=plan.git_source,
-        **selection,
+        PlanOptions(
+            ci_type=plan.ci_type,
+            change_mode=plan.change_mode,
+            git_source=plan.git_source,
+            **selection,
+        ),
     )
     assert output.status == "ready"
     assert output.plan is not None
     assert output.plan.to_dict() == plan.to_dict()
 
 
-def test_pull_request_scope(
+def test_pull_request_profile(
     config: CiConfig, facts: TestFacts, pr_plan: ExecutionPlan
 ) -> None:
     assert Counter(job.kind for job in pr_plan.jobs) == {
@@ -148,10 +159,10 @@ def test_pull_request_scope(
             assert isinstance(job.tasks[0].spec, IntegrationSpec)
 
 
-def test_docs_only_scope_has_no_jobs(
+def test_docs_only_profile_has_no_jobs(
     config: CiConfig, facts: TestFacts, source
 ) -> None:
-    plan = build_plan(config, facts, "pull_request", source, change_mode="docs_only")
+    plan = _build_plan(config, facts, source, change_mode="docs_only")
     assert plan.jobs == ()
     assert plan.change_mode == "docs_only"
     _assert_matches(plan, config, facts)
@@ -168,13 +179,13 @@ def test_docs_only_scope_has_no_jobs(
 def test_non_code_change_modes_have_no_jobs(
     config: CiConfig, facts: TestFacts, source, change_mode: str
 ) -> None:
-    plan = build_plan(config, facts, "pull_request", source, change_mode=change_mode)
+    plan = _build_plan(config, facts, source, change_mode=change_mode)
     assert plan.jobs == ()
     assert plan.change_mode == change_mode
     _assert_matches(plan, config, facts)
 
 
-def test_nightly_scope(
+def test_nightly_profile(
     config: CiConfig, facts: TestFacts, nightly_plan: ExecutionPlan
 ) -> None:
     assert Counter(job.kind for job in nightly_plan.jobs) == {
@@ -210,10 +221,11 @@ def test_cpu_target_slice_runs_pr_cpu_jobs(
     output = planner_output_for(
         config,
         facts,
-        ci_type="pull_request",
-        change_mode="code",
-        git_source=source,
-        targets="cpu",
+        PlanOptions(
+            ci_type="pull_request",
+            git_source=source,
+            target_filter="cpu",
+        ),
     )
     assert output.status == "ready"
     assert output.plan is not None
@@ -231,7 +243,7 @@ def test_cpu_target_slice_runs_pr_cpu_jobs(
         "pytest-core-cpu-default",
     ]
     assert {job.runtime.device for job in plan.jobs} == {"cpu"}
-    _assert_matches(plan, config, facts, targets="cpu")
+    _assert_matches(plan, config, facts, target_filter="cpu")
 
 
 def test_cpu_target_slice_ignores_unbound_other_targets(
@@ -243,10 +255,11 @@ def test_cpu_target_slice_ignores_unbound_other_targets(
     output = planner_output_for(
         unbound,
         facts,
-        ci_type="pull_request",
-        change_mode="code",
-        git_source=source,
-        targets="cpu",
+        PlanOptions(
+            ci_type="pull_request",
+            git_source=source,
+            target_filter="cpu",
+        ),
     )
 
     assert output.status == "ready"
@@ -260,10 +273,11 @@ def test_npu_target_slice_runs_pr_npu_jobs(
     output = planner_output_for(
         config,
         facts,
-        ci_type="pull_request",
-        change_mode="code",
-        git_source=source,
-        targets="npu-a3",
+        PlanOptions(
+            ci_type="pull_request",
+            git_source=source,
+            target_filter="npu-a3",
+        ),
     )
     assert output.plan is not None
     plan = output.plan
@@ -273,15 +287,43 @@ def test_npu_target_slice_runs_pr_npu_jobs(
     ]
     assert {job.runtime.device for job in plan.jobs} == {"npu"}
     assert all(job.runtime.runner == "npu-a3/2" for job in plan.jobs)
-    _assert_matches(plan, config, facts, targets="npu-a3")
+    _assert_matches(plan, config, facts, target_filter="npu-a3")
 
 
-def test_requested_images_only_returns_container_bindings(config: CiConfig) -> None:
-    assert requested_images(config, "pull_request") == ("npu-a3-cann90",)
+def test_job_filter_selects_one_job(
+    config: CiConfig, facts: TestFacts, source
+) -> None:
+    job_id = "pytest-core-cpu-cpu-default-default"
+    plan = _build_plan(config, facts, source, job_filter=job_id)
+    assert [job.id for job in plan.jobs] == [job_id]
+    _assert_matches(plan, config, facts, job_filter=job_id)
+
+
+def test_target_and_job_filters_cannot_be_combined(
+    config: CiConfig, facts: TestFacts, source
+) -> None:
+    with pytest.raises(PlanError, match="cannot be combined"):
+        _build_plan(
+            config,
+            facts,
+            source,
+            target_filter="cpu",
+            job_filter="pytest-core-cpu-cpu-default-default",
+        )
+
+
+def test_requested_images_only_returns_container_bindings(
+    config: CiConfig, source
+) -> None:
+    options = PlanOptions(ci_type="pull_request", git_source=source)
+    assert requested_images(config, options) == ("npu-a3-cann90",)
     assert requested_images(
-        config, "pull_request", image_override="npu-a3-cann90"
+        config,
+        replace(options, image_filter="npu-a3-cann90"),
     ) == ("npu-a3-cann90",)
-    assert requested_images(config, "pull_request", targets="cpu") == ()
+    assert requested_images(
+        config, replace(options, target_filter="cpu")
+    ) == ()
 
 
 def test_missing_container_binding_fails(
@@ -290,7 +332,7 @@ def test_missing_container_binding_fails(
     image = replace(config.images["npu-a3-cann90"], ref="")
     unbound = replace(config, images={**config.images, image.image_id: image})
     with pytest.raises(PlanError, match="missing ResolvedImage"):
-        build_plan(unbound, facts, "pull_request", source)
+        _build_plan(unbound, facts, source)
 
 
 def _add_target(
@@ -301,12 +343,12 @@ def _add_target(
     runner: CiRunner,
     test_areas: tuple[str, ...],
 ) -> CiConfig:
-    pr = config.scope("pull_request")
-    scope = replace(
+    pr = config.test_profile("pull_request")
+    profile = replace(
         pr,
         selections=(
             *pr.selections,
-            ScopeSelection(image=image.image_id, test_areas=test_areas),
+            ProfileSelection(image=image.image_id, test_areas=test_areas),
         ),
     )
     return replace(
@@ -314,11 +356,11 @@ def _add_target(
         targets={**config.targets, target.name: target},
         images={**config.images, image.image_id: image},
         runners=(*config.runners, runner),
-        scopes={**config.scopes, pr.name: scope},
+        test_profiles={**config.test_profiles, pr.name: profile},
     )
 
 
-def test_a5_extends_target_image_runner_and_scope(
+def test_a5_extends_target_image_runner_and_profile(
     config: CiConfig, facts: TestFacts, source
 ) -> None:
     target = CiTarget(name="npu-a5", device="npu")
@@ -331,7 +373,6 @@ def test_a5_extends_target_image_runner_and_scope(
     runner = CiRunner(
         target=target.name,
         rank_capacity=2,
-        runner_variable="CI_NPU_A5_2_RUNNER",
         runner="linux-aarch64-a5-800i-2",
     )
     candidate = _add_target(
@@ -344,11 +385,11 @@ def test_a5_extends_target_image_runner_and_scope(
             "integration/base_suite/qwen3_5_moe/sft_2npu",
         ),
     )
-    current = candidate.scope("pull_request")
+    current = candidate.test_profile("pull_request")
     candidate = replace(
         candidate,
-        scopes={
-            **candidate.scopes,
+        test_profiles={
+            **candidate.test_profiles,
             current.name: replace(
                 current,
                 selections=(
@@ -359,16 +400,7 @@ def test_a5_extends_target_image_runner_and_scope(
             ),
         },
     )
-    a5_facts = replace(
-        facts,
-        integration=tuple(
-            replace(case, targets=("npu-a5",))
-            if case.case_id == "qwen3_5_moe/sft_2npu" else case
-            for case in facts.integration
-        ),
-    )
-
-    plan = build_plan(candidate, a5_facts, "pull_request", source)
+    plan = _build_plan(candidate, facts, source)
     job = next(
         item for item in plan.jobs
         if item.id == "integration-base-suite-qwen3-5-moe-sft-2npu"
@@ -376,7 +408,7 @@ def test_a5_extends_target_image_runner_and_scope(
     assert job.runtime.target == "npu-a5"
     assert job.runtime.image.image_id == "npu-a5-cann90"
     assert job.runtime.runner == "npu-a5/2"
-    _assert_matches(plan, candidate, a5_facts)
+    _assert_matches(plan, candidate, facts)
 
 
 def test_gpu_target_routes_to_the_container_matrix(
@@ -392,7 +424,6 @@ def test_gpu_target_routes_to_the_container_matrix(
     runner = CiRunner(
         target=target.name,
         rank_capacity=1,
-        runner_variable="CI_GPU_H100_1_RUNNER",
         runner="linux-x86_64-h100-1",
         container_options="--user root --gpus all",
     )
@@ -404,7 +435,7 @@ def test_gpu_target_routes_to_the_container_matrix(
         test_areas=("pytest/core",),
     )
 
-    plan = build_plan(candidate, facts, "pull_request", source)
+    plan = _build_plan(candidate, facts, source)
     gpu_jobs = [job for job in plan.jobs if job.runtime.device == "gpu"]
     assert gpu_jobs
     assert all(job.runtime.target == "gpu-h100" for job in gpu_jobs)
@@ -416,10 +447,9 @@ def test_gpu_target_routes_to_the_container_matrix(
     )
 
 
-def test_image_override_selects_the_candidate_before_scope(
+def test_image_filter_selects_only_the_profile_image(
     config: CiConfig, facts: TestFacts, source
 ) -> None:
-    target = config.targets["npu-a3"]
     candidate_image = replace(
         config.images["npu-a3-cann90"],
         image_id="npu-a3-cann92",
@@ -429,18 +459,28 @@ def test_image_override_selects_the_candidate_before_scope(
         config,
         images={**config.images, candidate_image.image_id: candidate_image},
     )
-
-    plan = build_plan(
+    pr_profile = config.test_profile("pull_request")
+    candidate = replace(
         candidate,
-        facts,
-        "pull_request",
-        source,
-        image_override=candidate_image.image_id,
+        test_profiles={
+            **candidate.test_profiles,
+            pr_profile.name: replace(
+                pr_profile,
+                selections=(
+                    *pr_profile.selections,
+                    ProfileSelection(
+                        image=candidate_image.image_id,
+                        test_areas=("pytest/core",),
+                    ),
+                ),
+            ),
+        },
     )
-    unit_jobs = [
-        job for job in plan.jobs
-        if job.runtime.target == target.name and job.kind == "pytest"
-    ]
+
+    plan = _build_plan(
+        candidate, facts, source, image_filter=candidate_image.image_id
+    )
+    unit_jobs = [job for job in plan.jobs if job.kind == "pytest"]
     assert unit_jobs
     assert all(
         job.runtime.image.image_id == candidate_image.image_id
@@ -450,8 +490,25 @@ def test_image_override_selects_the_candidate_before_scope(
         plan,
         candidate,
         facts,
-        image_override=candidate_image.image_id,
+        image_filter=candidate_image.image_id,
     )
+
+
+def test_image_filter_requires_a_profile_selection(
+    config: CiConfig, facts: TestFacts, source
+) -> None:
+    candidate = replace(
+        config.images["npu-a3-cann90"],
+        image_id="npu-a3-cann92",
+        ref=REF,
+    )
+    unselected = replace(
+        config,
+        images={**config.images, candidate.image_id: candidate},
+    )
+
+    with pytest.raises(PlanError, match="does not select image"):
+        _build_plan(unselected, facts, source, image_filter=candidate.image_id)
 
 
 def test_two_images_on_the_same_target_are_separate_jobs(
@@ -464,12 +521,12 @@ def test_two_images_on_the_same_target_are_separate_jobs(
         kind="container",
         ref=REF,
     )
-    pr_scope = config.scope("pull_request")
-    scope = replace(
-        pr_scope,
+    pr_profile = config.test_profile("pull_request")
+    profile = replace(
+        pr_profile,
         selections=(
-            *pr_scope.selections,
-            ScopeSelection(
+            *pr_profile.selections,
+            ProfileSelection(
                 image=alternative.image_id, test_areas=("pytest/core",)
             ),
         ),
@@ -477,10 +534,10 @@ def test_two_images_on_the_same_target_are_separate_jobs(
     candidate = replace(
         config,
         images={**config.images, alternative.image_id: alternative},
-        scopes={**config.scopes, pr_scope.name: scope},
+        test_profiles={**config.test_profiles, pr_profile.name: profile},
     )
 
-    plan = build_plan(candidate, facts, "pull_request", source)
+    plan = _build_plan(candidate, facts, source)
     npu_core = [
         job for job in plan.jobs
         if job.kind == "pytest" and job.runtime.target == target.name
@@ -492,15 +549,38 @@ def test_two_images_on_the_same_target_are_separate_jobs(
     _assert_matches(plan, candidate, facts)
 
 
+def test_empty_test_areas_skips_the_selection(
+    config: CiConfig, facts: TestFacts, source
+) -> None:
+    profile = config.test_profile("pull_request")
+    candidate = replace(
+        config,
+        test_profiles={
+            **config.test_profiles,
+            profile.name: replace(
+                profile,
+                selections=(
+                    profile.selections[0],
+                    replace(profile.selections[1], test_areas=()),
+                ),
+            ),
+        },
+    )
+
+    plan = _build_plan(candidate, facts, source)
+    assert {job.runtime.device for job in plan.jobs} == {"cpu"}
+    assert requested_images(
+        candidate, PlanOptions(ci_type="pull_request", git_source=source)
+    ) == ()
+
+
 def test_matrix_exposes_runner_fields(
     config: CiConfig, facts: TestFacts, source
 ) -> None:
     output = planner_output_for(
         config,
         facts,
-        ci_type="pull_request",
-        change_mode="code",
-        git_source=source,
+        PlanOptions(ci_type="pull_request", git_source=source),
     )
     assert output.plan is not None
     matrices = matrix_outputs(output.plan, config)
@@ -516,31 +596,32 @@ def test_matrix_exposes_runner_fields(
 def test_explicit_unknown_integration_case_is_rejected(
     config: CiConfig, facts: TestFacts, source
 ) -> None:
-    scope = config.scope("pull_request")
-    broken_scope = replace(
-        scope,
+    profile = config.test_profile("pull_request")
+    broken_profile = replace(
+        profile,
         selections=(
             replace(
-                scope.selections[0],
+                profile.selections[0],
                 test_areas=("integration/base_suite/missing/case",),
             ),
-            *scope.selections[1:],
+            *profile.selections[1:],
         ),
     )
-    broken = replace(config, scopes={**config.scopes, "pull_request": broken_scope})
+    broken = replace(
+        config,
+        test_profiles={**config.test_profiles, "pull_request": broken_profile},
+    )
     with pytest.raises(PlanError, match="unknown integration case"):
-        build_plan(broken, facts, "pull_request", source)
+        _build_plan(broken, facts, source)
 
 
 def test_planner_failure_output_round_trip(
-    tmp_path: Path, config: CiConfig, source
+    tmp_path: Path, config: CiConfig, facts: TestFacts, source
 ) -> None:
     output = planner_output_for(
         config,
-        None,
-        ci_type="pull_request",
-        change_mode="code",
-        git_source=source,
+        facts,
+        PlanOptions(ci_type="pull_request", git_source=source),
         issues=(Diagnostic(
             code="missing-facts",
             location="tests",
@@ -562,9 +643,7 @@ def test_ready_output_round_trip(
     output = planner_output_for(
         config,
         facts,
-        ci_type="pull_request",
-        change_mode="code",
-        git_source=source,
+        PlanOptions(ci_type="pull_request", git_source=source),
     )
     assert output.status == "ready"
     assert output.plan is not None
@@ -585,8 +664,8 @@ def test_missing_job_is_rejected(
         pr_plan,
         jobs=tuple(job for job in pr_plan.jobs if job.id != missing),
     ))
-    assert broken.to_dict() != build_plan(
-        config, facts, "pull_request", pr_plan.git_source
+    assert broken.to_dict() != _build_plan(
+        config, facts, pr_plan.git_source
     ).to_dict()
 
 
@@ -602,8 +681,8 @@ def test_tampered_integration_spec_is_rejected(
         pr_plan,
         jobs=tuple(bad_job if item.id == job.id else item for item in pr_plan.jobs),
     ))
-    assert broken.to_dict() != build_plan(
-        config, facts, "pull_request", pr_plan.git_source
+    assert broken.to_dict() != _build_plan(
+        config, facts, pr_plan.git_source
     ).to_dict()
 
 
@@ -620,31 +699,15 @@ def test_integration_case_requires_framework_venv(
     )
 
     with pytest.raises(PlanError, match="has no venv mapping"):
-        build_plan(config, broken, "pull_request", source)
-
-
-def test_integration_case_requires_known_target(
-    config: CiConfig, facts: TestFacts, source
-) -> None:
-    broken = replace(
-        facts,
-        integration=tuple(
-            replace(case, targets=("missing",))
-            if case.case_id == "qwen3_5_moe/sft_2cpu" else case
-            for case in facts.integration
-        ),
-    )
-
-    with pytest.raises(PlanError, match="unknown target 'missing'"):
-        build_plan(config, broken, "pull_request", source)
+        _build_plan(config, broken, source)
 
 
 def test_tampered_change_mode_is_rejected(
     config: CiConfig, facts: TestFacts, pr_plan: ExecutionPlan
 ) -> None:
     broken = _with_plan_id(replace(pr_plan, change_mode="docs_only"))
-    expected = build_plan(
-        config, facts, "pull_request", pr_plan.git_source, change_mode="docs_only"
+    expected = _build_plan(
+        config, facts, pr_plan.git_source, change_mode="docs_only"
     )
     assert broken.to_dict() != expected.to_dict()
 
@@ -658,8 +721,8 @@ def test_cli_uses_override_and_writes_matrix(
     assert main([
         "plan",
         "--root", str(config.root),
-        "--scope", "pull_request",
-        "--image", "npu-a3-cann90",
+        "--ci-type", "pull_request",
+        "--image-filter", "npu-a3-cann90",
         "--image-ref", f"npu-a3-cann90={REF}",
         "--output", str(output),
     ]) == 0
@@ -697,8 +760,8 @@ def test_cli_resolves_container_images_inside_plan(
     assert main([
         "plan",
         "--root", str(repo_root),
-        "--scope", "pull_request",
-        "--targets", "npu-a3",
+        "--ci-type", "pull_request",
+        "--target-filter", "npu-a3",
         "--output", str(output),
     ]) == 0
     loaded_output = load_planner_output(output)

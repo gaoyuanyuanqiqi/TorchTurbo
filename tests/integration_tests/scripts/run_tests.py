@@ -64,8 +64,7 @@ class TestCaseSpec:
     compare: bool
     metrics: dict[str, dict[str, float]]
     ngpu: int = 2
-    platform: str = "npu"
-    targets: tuple[str, ...] = ()
+    device: str = "npu"
 
     @property
     def config_path(self) -> Path:
@@ -340,10 +339,10 @@ def select_cases(
     for spec in specs:
         if args.test_name != "all" and spec.test_name != args.test_name:
             continue
-        if spec.platform != args.platform:
+        if spec.device != args.device:
             print(
-                f"Skip {spec.test_name}: declared platform is {spec.platform}, "
-                f"runner platform is {args.platform}",
+                f"Skip {spec.test_name}: declared device is {spec.device}, "
+                f"runner device is {args.device}",
                 flush=True,
             )
             continue
@@ -360,12 +359,12 @@ def select_cases(
 def case_manifest(spec: TestCaseSpec) -> dict[str, Any]:
     """Describe one case for CI without running it."""
     case = load_case(spec)
-    golden_path = spec.config_path.parent / f"golden_values_{spec.platform}.json"
+    golden_path = spec.config_path.parent / f"golden_values_{spec.device}.json"
     manifest = {
         "case_id": spec.test_name,
         "description": spec.test_descr,
         "framework": spec.framework,
-        "platform": spec.platform,
+        "device": spec.device,
         "ranks": spec.ngpu,
         "mode": spec.mode,
         "test_type": spec.test_type,
@@ -374,8 +373,6 @@ def case_manifest(spec: TestCaseSpec) -> dict[str, Any]:
         "config": spec.config_path.relative_to(REPO_ROOT).as_posix(),
         "golden": golden_path.relative_to(REPO_ROOT).as_posix(),
     }
-    if spec.targets:
-        manifest["targets"] = list(spec.targets)
     return manifest
 
 
@@ -384,8 +381,8 @@ def install_dependencies(spec: TestCaseSpec) -> None:
     # TEMPORARY: the installer chain sources deps/platform.sh, which exits
     # unless it finds an NPU or a GPU. CPU cases run against a hand-prepared
     # environment instead.
-    if spec.platform == "cpu":
-        print(f"Skip dependency install on {spec.platform}: prepare the env manually", flush=True)
+    if spec.device == "cpu":
+        print(f"Skip dependency install on {spec.device}: prepare the env manually", flush=True)
         return
     model_dir = spec.test_name.partition("/")[0]
     script_name = (
@@ -405,7 +402,7 @@ def main() -> None:
         required=True,
         help="Suite module name under test_suite/, e.g. base_suite",
     )
-    parser.add_argument("--platform", help="Platform this run targets")
+    parser.add_argument("--device", help="Device this run targets")
     parser.add_argument("--ngpu", type=int, help="Devices available")
     parser.add_argument("--test_name", default="all", help="One case name, or all")
     parser.add_argument(
@@ -444,10 +441,10 @@ def main() -> None:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
             for case in payload["cases"]:
-                print(f"{case['case_id']}\t{case['platform']}\t{case['ranks']}")
+                print(f"{case['case_id']}\t{case['device']}\t{case['ranks']}")
         return
-    if not args.platform or args.ngpu is None:
-        parser.error("--platform and --ngpu are required unless --list-cases is used")
+    if not args.device or args.ngpu is None:
+        parser.error("--device and --ngpu are required unless --list-cases is used")
     if args.ngpu < 1:
         raise ValueError("--ngpu must be positive")
     specs = select_cases(args, suite.TEST_CASES)
@@ -455,7 +452,7 @@ def main() -> None:
         raise ValueError("No case matches the requested suite and filters")
     for spec in specs:
         golden_path = (
-            spec.config_path.parent / f"golden_values_{spec.platform}.json"
+            spec.config_path.parent / f"golden_values_{spec.device}.json"
         )
         print(f"\n===== {spec.test_descr} ({spec.test_name}) =====", flush=True)
         run_case(

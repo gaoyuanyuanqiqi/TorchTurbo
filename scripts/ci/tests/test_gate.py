@@ -14,6 +14,7 @@ from scripts.ci.execution.finalization import gate
 from scripts.ci.execution.finalization.gate import decide_plan, decide_planner_output
 from scripts.ci.execution.producer.cli import main
 from scripts.ci.execution.producer.planner import (
+    PlanOptions,
     build_plan,
     build_execution_plan,
     build_planner_output,
@@ -86,7 +87,15 @@ def test_all_jobs_pass(pr_plan) -> None:
 
 
 def test_docs_only_plan_passes_without_results(config, facts, source) -> None:
-    plan = build_plan(config, facts, "pull_request", source, change_mode="docs_only")
+    plan = build_plan(
+        config,
+        facts,
+        PlanOptions(
+            ci_type="pull_request",
+            git_source=source,
+            change_mode="docs_only",
+        ),
+    )
     decision = decide_plan(plan, [])
     assert decision.status == "passed"
     assert decision.summary == {

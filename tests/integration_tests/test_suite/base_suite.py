@@ -39,6 +39,6 @@ TEST_CASES: list[TestCaseSpec] = [
             "loss": {"atol": 1.0e-6, "rtol": 1.0e-6},
             "grad_norm": {"atol": 2.0e-4, "rtol": 1.0e-4},
         },
-        platform="cpu",
+        device="cpu",
     ),
 ]

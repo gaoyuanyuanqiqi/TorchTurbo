@@ -24,7 +24,7 @@ def command(
         str(root / spec.runner_script),
         "--suite",
         spec.suite,
-        "--platform",
+        "--device",
         job.runtime.device,
         "--ngpu",
         str(job.runtime.ranks),

@@ -21,6 +21,7 @@ from .facts import FactsError, load_facts
 from .matrix import github_outputs
 from .planner import (
     PlanError,
+    PlanOptions,
     build_planner_output,
     planner_output_for,
     requested_images,
@@ -33,12 +34,12 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     plan = commands.add_parser("plan", parents=[common_parser()])
-    plan.add_argument("--scope", default="pull_request")
+    plan.add_argument("--ci-type", default="pull_request")
     plan.add_argument("--change-mode", choices=CHANGE_MODES, default="code")
     plan.add_argument("--image-ref", action="append", default=[], metavar="NAME=REF")
-    plan.add_argument("--image", default="")
-    plan.add_argument("--target-job", default="")
-    plan.add_argument("--targets", default="")
+    plan.add_argument("--image-filter", default="")
+    plan.add_argument("--job-filter", default="")
+    plan.add_argument("--target-filter", default="")
 
     failed = commands.add_parser("failed-output", parents=[common_parser()])
     failed.add_argument("--code", required=True)
@@ -72,17 +73,8 @@ def _print_diagnostics(issues: Iterable[Diagnostic]) -> None:
         print(f"{issue.location}: {issue.message}", file=sys.stderr)
 
 
-def _fail_plan(
-    args: argparse.Namespace, source: GitSource, issues: Iterable[Diagnostic]
-) -> int:
-    output = planner_output_for(
-        None,
-        None,
-        ci_type=args.scope,
-        change_mode=args.change_mode,
-        git_source=source,
-        issues=issues,
-    )
+def _fail_plan(args: argparse.Namespace, issues: Iterable[Diagnostic]) -> int:
+    output = build_planner_output(errors=issues)
     write_json_output(args.output, output.to_dict(), emit_stdout=False)
     _print_diagnostics(output.errors)
     return 1
@@ -100,22 +92,25 @@ def _failed_output(args: argparse.Namespace) -> int:
 
 
 def _plan(args: argparse.Namespace, source: GitSource) -> int:
-    if args.target_job and args.targets:
+    if args.job_filter and args.target_filter:
         raise PlanError([Diagnostic(
             code="invalid-selection",
             location="selection",
-            message="--target-job cannot be combined with --targets",
+            message="--job-filter cannot be combined with --target-filter",
         )])
     root = repository_path(args.root)
     image_refs = _image_refs(args.image_ref)
     config = load_config(root)
+    options = PlanOptions(
+        ci_type=args.ci_type,
+        git_source=source,
+        change_mode=args.change_mode,
+        image_filter=args.image_filter,
+        target_filter=args.target_filter,
+        job_filter=args.job_filter,
+    )
     if args.change_mode == "code":
-        for image_id in requested_images(
-            config,
-            args.scope,
-            image_override=args.image,
-            targets=args.targets,
-        ):
+        for image_id in requested_images(config, options):
             if image_id in image_refs:
                 continue
             try:
@@ -131,12 +126,7 @@ def _plan(args: argparse.Namespace, source: GitSource) -> int:
     output = planner_output_for(
         config,
         facts,
-        ci_type=args.scope,
-        change_mode=args.change_mode,
-        git_source=source,
-        target_job=args.target_job,
-        targets=args.targets,
-        image_override=args.image,
+        options,
     )
     write_json_output(args.output, output.to_dict(), emit_stdout=False)
     if output.status != "ready" or output.plan is None:
@@ -157,9 +147,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _plan(args, source)
     except (CiConfigError, FactsError, PlanError) as exc:
-        return _fail_plan(args, source, exc.issues)
+        return _fail_plan(args, exc.issues)
     except ValueError as exc:
-        return _fail_plan(args, source, [Diagnostic(
+        return _fail_plan(args, [Diagnostic(
             code="invalid-cli",
             location="plan",
             message=str(exc),

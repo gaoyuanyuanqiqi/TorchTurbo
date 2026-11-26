@@ -1,7 +1,7 @@
 name: Ascend-PR-CI
 run-name: Ascend-PR-CI ${{ github.event.pull_request.number && format('#{0}', github.event.pull_request.number) || github.ref_name }}
 
-# One entry point for PR, nightly and manual scope selection.
+# One entry point for PR, nightly and manual CI type selection.
 #
 #   lint -> Planner -> PlannerOutput -> Executor -> Gate
 #
@@ -20,17 +20,17 @@ on:
         required: false
         default: 'pr'
         type: string
-      target_job:
+      job_filter:
         required: false
         default: ''
         type: string
-      scope:
-        description: 'Optional ci.yml scope override'
+      ci_type:
+        description: 'Optional CI type override: pull_request or nightly'
         required: false
         default: ''
         type: string
-      targets:
-        description: 'Optional target slice, for example cpu or npu-a3'
+      target_filter:
+        description: 'Optional target filter, for example cpu or npu-a3'
         required: false
         default: ''
         type: string
@@ -61,9 +61,9 @@ permissions:
 env:
   # run_tests.sh treats MODE as cpu/npu, so keep this variable name distinct.
   CI_MODE: ${{ github.event_name == 'pull_request' && 'pr' || inputs.mode }}
-  CI_TARGET_JOB: ${{ inputs.target_job || '' }}
-  CI_TARGETS: ${{ inputs.targets || '' }}
-  CI_SCOPE: ${{ inputs.scope || '' }}
+  CI_JOB_FILTER: ${{ inputs.job_filter || '' }}
+  CI_TARGET_FILTER: ${{ inputs.target_filter || '' }}
+  CI_TYPE: ${{ inputs.ci_type || '' }}
   CI_IMAGE_REF: ${{ inputs.image_ref || '' }}
   CI_IMAGE_ID: ${{ inputs.image_id || '' }}
 
@@ -101,13 +101,13 @@ jobs:
               python3 -m scripts.ci.tools.changed_files)
           fi
 
-          scope=$CI_SCOPE
-          if [ -z "$scope" ]; then
-            [ "$CI_MODE" = full ] && scope=nightly || scope=pull_request
+          ci_type=$CI_TYPE
+          if [ -z "$ci_type" ]; then
+            [ "$CI_MODE" = full ] && ci_type=nightly || ci_type=pull_request
           fi
 
-          printf 'change_mode=%s\nscope=%s\n' "$kind" "$scope" >> "$GITHUB_OUTPUT"
-          printf 'kind=%s; plan scope=%s\n' "$kind" "$scope" \
+          printf 'change_mode=%s\nci_type=%s\n' "$kind" "$ci_type" >> "$GITHUB_OUTPUT"
+          printf 'kind=%s; ci_type=%s\n' "$kind" "$ci_type" \
             >> "$GITHUB_STEP_SUMMARY"
 
       - name: install CI dependencies
@@ -130,20 +130,20 @@ jobs:
         env:
           LINT_OUTCOME: ${{ steps.lint.outcome }}
           CHANGE_MODE: ${{ steps.changes.outputs.change_mode || 'code' }}
-          SCOPE: ${{ steps.changes.outputs.scope || 'pull_request' }}
+          CI_TYPE: ${{ steps.changes.outputs.ci_type || 'pull_request' }}
           CI_SOURCE_REF: ${{ inputs.checkout_ref || github.ref }}
         run: |
           set -euo pipefail
           ARGS=(
-            --scope "$SCOPE"
+            --ci-type "$CI_TYPE"
             --output "$RUNNER_TEMP/ci-plan/plan.json"
             --change-mode "$CHANGE_MODE"
-            --target-job "$CI_TARGET_JOB"
-            --targets "$CI_TARGETS"
+            --job-filter "$CI_JOB_FILTER"
+            --target-filter "$CI_TARGET_FILTER"
           )
 
           if [ "$CHANGE_MODE" = code ] && [ -n "$CI_IMAGE_ID" ]; then
-            ARGS+=(--image "$CI_IMAGE_ID")
+            ARGS+=(--image-filter "$CI_IMAGE_ID")
             [ -z "$CI_IMAGE_REF" ] || \
               ARGS+=(--image-ref "$CI_IMAGE_ID=$CI_IMAGE_REF")
           fi
@@ -186,7 +186,7 @@ jobs:
       max-parallel: 5
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.cpu_jobs) }}
-    runs-on: ${{ vars[matrix.runner_variable] || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
     steps:
       - uses: actions/checkout@v4
@@ -210,7 +210,7 @@ jobs:
 
       - name: execute
         env:
-          RUNNER_LABEL: ${{ vars[matrix.runner_variable] || matrix.runner }}
+          RUNNER_LABEL: ${{ matrix.runner }}
           CI_VENV_ROOT: ${{ runner.temp }}/turbo-ci-venv
         run: |
           set -euo pipefail
@@ -242,7 +242,7 @@ jobs:
       max-parallel: ${{ fromJSON(vars.CI_CONTAINER_MAX_PARALLEL || '2') }}
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.container_jobs) }}
-    runs-on: ${{ vars[matrix.runner_variable] || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
     container:
       image: ${{ matrix.image_ref }}
@@ -260,7 +260,7 @@ jobs:
 
       - name: execute
         env:
-          RUNNER_LABEL: ${{ vars[matrix.runner_variable] || matrix.runner }}
+          RUNNER_LABEL: ${{ matrix.runner }}
           CI_VENV_ROOT: /tmp/turbo-ci-venv
         run: |
           set -euo pipefail
