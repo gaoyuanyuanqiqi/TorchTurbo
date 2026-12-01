@@ -91,7 +91,7 @@ def area_selected(test_areas: tuple[str, ...] | None, area_id: str) -> bool:
 
 @dataclass(frozen=True)
 class TestProfile:
-    name: str
+    ci_type: str
     selections: tuple[ProfileSelection, ...]
 
 
@@ -559,7 +559,7 @@ def _load_test_profiles(
                     issues,
                 ),
             ))
-        profiles[name] = TestProfile(name, tuple(selections))
+        profiles[name] = TestProfile(ci_type=name, selections=tuple(selections))
     for name in PROFILE_NAMES:
         if name not in profiles:
             issues.append(_issue(

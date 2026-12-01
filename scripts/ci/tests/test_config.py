@@ -240,7 +240,7 @@ def test_a5_extends_by_target_image_runner_and_profile(config: CiConfig) -> None
         targets={**config.targets, target.name: target},
         images={**config.images, image.image_id: image},
         runners=(*config.runners, runner),
-        test_profiles={**config.test_profiles, pr.name: profile},
+        test_profiles={**config.test_profiles, pr.ci_type: profile},
     )
 
     assert candidate.test_profile("pull_request").selections[-1].image == "npu-a5-cann90"

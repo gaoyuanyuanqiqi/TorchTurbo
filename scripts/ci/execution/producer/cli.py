@@ -16,15 +16,15 @@ from ...image.image_config import ImageError
 from ...image.registry import RegistryError
 from ...tools.cli import append_github_output, common_parser, repository_path, write_json_output
 from ...tools.json_io import canonical_json
-from .config import CiConfigError, bind_image_refs, load_config
+from .config import PROFILE_NAMES, CiConfigError, bind_image_refs, load_config
 from .facts import FactsError, load_facts
 from .matrix import github_outputs
 from .planner import (
     PlanError,
     PlanOptions,
+    _required_container_images,
     build_planner_output,
     planner_output_for,
-    requested_images,
     source_for,
 )
 
@@ -34,7 +34,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     plan = commands.add_parser("plan", parents=[common_parser()])
-    plan.add_argument("--ci-type", default="pull_request")
+    plan.add_argument("--ci-type", choices=PROFILE_NAMES, default="pull_request")
     plan.add_argument("--change-mode", choices=CHANGE_MODES, default="code")
     plan.add_argument("--image-ref", action="append", default=[], metavar="NAME=REF")
     plan.add_argument("--image-filter", default="")
@@ -92,12 +92,6 @@ def _failed_output(args: argparse.Namespace) -> int:
 
 
 def _plan(args: argparse.Namespace, source: GitSource) -> int:
-    if args.job_filter and args.target_filter:
-        raise PlanError([Diagnostic(
-            code="invalid-selection",
-            location="selection",
-            message="--job-filter cannot be combined with --target-filter",
-        )])
     root = repository_path(args.root)
     image_refs = _image_refs(args.image_ref)
     config = load_config(root)
@@ -110,7 +104,7 @@ def _plan(args: argparse.Namespace, source: GitSource) -> int:
         job_filter=args.job_filter,
     )
     if args.change_mode == "code":
-        for image_id in requested_images(config, options):
+        for image_id in _required_container_images(config, options):
             if image_id in image_refs:
                 continue
             try:
