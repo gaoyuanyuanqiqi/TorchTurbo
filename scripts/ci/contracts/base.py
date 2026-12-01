@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 DEVICES = ("cpu", "npu", "gpu")
 SUITES = ("core", "model", "adapter")
 

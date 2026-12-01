@@ -35,7 +35,8 @@ class Runtime(Contract):
     device: str
     target: str
     ranks: int
-    runner: str
+    runner_label: str
+    container_options: str
     image: ResolvedImage
     venv: VenvSpec
 

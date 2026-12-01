@@ -22,7 +22,6 @@ from scripts.ci.execution.producer import cli as producer_cli
 from scripts.ci.execution.producer.config import (
     CiConfig,
     CiRunner,
-    CiTarget,
     ProfileSelection,
     bind_image_refs,
 )
@@ -162,9 +161,9 @@ def test_pull_request_profile(
             image_digest = job.runtime.image.ref.rpartition("@")[2]
             assert image_digest.startswith("sha256:")
         if job.runtime.device == "cpu":
-            assert job.runtime.runner == "cpu/8"
+            assert job.runtime.runner_label == "ubuntu-22.04-arm"
         else:
-            assert job.runtime.runner == "npu-a3/2"
+            assert job.runtime.runner_label == "linux-aarch64-a3-800i-2"
         if job.kind == "integration":
             assert len(job.tasks) == 1
             assert isinstance(job.tasks[0].spec, IntegrationSpec)
@@ -300,7 +299,10 @@ def test_npu_target_slice_runs_pr_npu_jobs(
         "pytest-core-npu-npu-a3-cann90-default",
     ]
     assert {job.runtime.device for job in plan.jobs} == {"npu"}
-    assert all(job.runtime.runner == "npu-a3/2" for job in plan.jobs)
+    assert all(
+        job.runtime.runner_label == "linux-aarch64-a3-800i-2"
+        for job in plan.jobs
+    )
     _assert_matches(plan, config, facts, target_filter="npu-a3")
 
 
@@ -413,7 +415,8 @@ def test_missing_container_binding_fails(
 def _add_target(
     config: CiConfig,
     *,
-    target: CiTarget,
+    target: str,
+    device: str,
     image: RuntimeImage,
     runner: CiRunner,
     test_areas: tuple[str, ...],
@@ -428,7 +431,7 @@ def _add_target(
     )
     return replace(
         config,
-        targets={**config.targets, target.name: target},
+        targets={**config.targets, target: device},
         images={**config.images, image.image_id: image},
         runners=(*config.runners, runner),
         test_profiles={**config.test_profiles, pr.ci_type: profile},
@@ -438,21 +441,23 @@ def _add_target(
 def test_a5_extends_target_image_runner_and_profile(
     config: CiConfig, facts: TestFacts, source
 ) -> None:
-    target = CiTarget(name="npu-a5", device="npu")
+    target = "npu-a5"
+    device = "npu"
     image = RuntimeImage(
         image_id="npu-a5-cann90",
-        target=target.name,
+        target=target,
         kind="container",
         ref=REF,
     )
     runner = CiRunner(
-        target=target.name,
+        target=target,
         rank_capacity=2,
         runner="linux-aarch64-a5-800i-2",
     )
     candidate = _add_target(
         config,
         target=target,
+        device=device,
         image=image,
         runner=runner,
         test_areas=(
@@ -482,22 +487,23 @@ def test_a5_extends_target_image_runner_and_profile(
     )
     assert job.runtime.target == "npu-a5"
     assert job.runtime.image.image_id == "npu-a5-cann90"
-    assert job.runtime.runner == "npu-a5/2"
+    assert job.runtime.runner_label == "linux-aarch64-a5-800i-2"
     _assert_matches(plan, candidate, facts)
 
 
 def test_gpu_target_routes_to_the_container_matrix(
     config: CiConfig, facts: TestFacts, source
 ) -> None:
-    target = CiTarget(name="gpu-h100", device="gpu")
+    target = "gpu-h100"
+    device = "gpu"
     image = RuntimeImage(
         image_id="gpu-h100-default",
-        target=target.name,
+        target=target,
         kind="container",
         ref=REF,
     )
     runner = CiRunner(
-        target=target.name,
+        target=target,
         rank_capacity=1,
         runner="linux-x86_64-h100-1",
         container_options="--user root --gpus all",
@@ -505,6 +511,7 @@ def test_gpu_target_routes_to_the_container_matrix(
     candidate = _add_target(
         config,
         target=target,
+        device=device,
         image=image,
         runner=runner,
         test_areas=("pytest/core",),
@@ -589,10 +596,10 @@ def test_image_filter_requires_a_profile_selection(
 def test_two_images_on_the_same_target_are_separate_jobs(
     config: CiConfig, facts: TestFacts, source
 ) -> None:
-    target = config.targets["npu-a3"]
+    target = "npu-a3"
     alternative = RuntimeImage(
         image_id="npu-a3-cann92",
-        target=target.name,
+        target=target,
         kind="container",
         ref=REF,
     )
@@ -615,7 +622,7 @@ def test_two_images_on_the_same_target_are_separate_jobs(
     plan = _build_plan(candidate, facts, source)
     npu_core = [
         job for job in plan.jobs
-        if job.kind == "pytest" and job.runtime.target == target.name
+        if job.kind == "pytest" and job.runtime.target == target
     ]
     assert {job.runtime.image.image_id for job in npu_core} == {
         "npu-a3-cann90", "npu-a3-cann92"
@@ -671,7 +678,9 @@ def test_matrix_exposes_runner_fields(
     assert matrices["npu_jobs"][0]["display_name"] == (
         "integration-base-suite-qwen3-5-moe-sft-2npu"
     )
-    assert "npu-a3/2" in {job.runtime.runner for job in output.plan.jobs}
+    assert "linux-aarch64-a3-800i-2" in {
+        job.runtime.runner_label for job in output.plan.jobs
+    }
 
 
 def test_explicit_unknown_integration_case_is_rejected(

@@ -22,12 +22,6 @@ class CiConfigError(DiagnosticError):
 
 
 @dataclass(frozen=True)
-class CiTarget:
-    name: str
-    device: str
-
-
-@dataclass(frozen=True)
 class CiRunner:
     target: str
     rank_capacity: int
@@ -98,7 +92,7 @@ class TestProfile:
 @dataclass(frozen=True)
 class CiConfig:
     root: Path
-    targets: dict[str, CiTarget]
+    targets: dict[str, str]
     images: dict[str, RuntimeImage]
     venvs: dict[str, VenvSpec]
     runners: tuple[CiRunner, ...]
@@ -106,13 +100,13 @@ class CiConfig:
     integration_suites: dict[str, IntegrationSuite]
     test_profiles: dict[str, TestProfile]
 
-    def target_for(self, name: str) -> CiTarget:
-        target = self.targets.get(name)
-        if target is None:
-            raise CiConfigError([_issue(name, f"unknown target {name!r}")])
-        return target
+    def get_device(self, target: str) -> str:
+        device = self.targets.get(target)
+        if device is None:
+            raise CiConfigError([_issue(target, f"unknown target {target!r}")])
+        return device
 
-    def runner_for(self, target: str, ranks: int) -> CiRunner:
+    def get_runner(self, target: str, ranks: int) -> CiRunner:
         candidates = [
             runner for runner in self.runners
             if runner.target == target and runner.rank_capacity >= ranks
@@ -124,12 +118,6 @@ class CiConfig:
             )])
         return min(candidates, key=lambda runner: runner.rank_capacity)
 
-    def runner_named(self, name: str) -> CiRunner:
-        for runner in self.runners:
-            if runner.name == name:
-                return runner
-        raise CiConfigError([_issue(name, f"unknown runner {name!r}")])
-
     def test_profile(self, name: str) -> TestProfile:
         profile = self.test_profiles.get(name)
         if profile is None:
@@ -137,7 +125,7 @@ class CiConfig:
         return profile
 
     def device_is_configured(self, device: str) -> bool:
-        return any(target.device == device for target in self.targets.values())
+        return device in self.targets.values()
 
     def integration_suite(self, name: str) -> IntegrationSuite:
         suite = self.integration_suites.get(name)
@@ -297,8 +285,8 @@ def _integration_overrides(
     return overrides
 
 
-def _load_targets(raw: Any, issues: list[Diagnostic]) -> dict[str, CiTarget]:
-    targets: dict[str, CiTarget] = {}
+def _load_targets(raw: Any, issues: list[Diagnostic]) -> dict[str, str]:
+    targets: dict[str, str] = {}
     for device, names in _map(raw, "resources.devices", issues).items():
         path = f"resources.devices.{device}"
         if device not in DEVICES:
@@ -311,7 +299,7 @@ def _load_targets(raw: Any, issues: list[Diagnostic]) -> dict[str, CiTarget]:
             if target in targets:
                 issues.append(_issue(path, f"duplicate target {target!r}"))
                 continue
-            targets[target] = CiTarget(target, device)
+            targets[target] = device
     return targets
 
 
@@ -365,7 +353,7 @@ def _load_venvs(
 
 
 def _load_runners(
-    raw: Any, targets: dict[str, CiTarget], issues: list[Diagnostic]
+    raw: Any, targets: dict[str, str], issues: list[Diagnostic]
 ) -> tuple[CiRunner, ...]:
     rows = _map(raw, "resources.runners", issues)
     runners: list[CiRunner] = []

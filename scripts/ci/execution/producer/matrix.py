@@ -19,15 +19,14 @@ def matrix_outputs(
     output["container_jobs"] = []
     images_by_target = Counter(image.target for image in config.images.values())
     for job in plan.jobs:
-        runner = config.runner_named(job.runtime.runner)
         item = {
             "job_id": job.id,
             "display_name": _display_name(job, images_by_target),
             "image_ref": job.runtime.image.ref,
             "device": job.runtime.device,
             "target": job.runtime.target,
-            "runner": runner.runner,
-            "container_options": runner.container_options,
+            "runner": job.runtime.runner_label,
+            "container_options": job.runtime.container_options,
             "timeout_minutes": job.timeout_minutes,
         }
         output[f"{job.runtime.device}_jobs"].append(item)

@@ -9,7 +9,6 @@ from scripts.ci.execution.producer.config import (
     CiConfig,
     CiConfigError,
     CiRunner,
-    CiTarget,
     ProfileSelection,
     _load_test_profiles,
     area_selected,
@@ -22,8 +21,8 @@ DIGEST_REF = "registry.example/team/image@sha256:" + "a" * 64
 
 
 def test_config_resources(config: CiConfig) -> None:
-    assert config.targets["cpu"].device == "cpu"
-    assert config.targets["npu-a3"].device == "npu"
+    assert config.targets["cpu"] == "cpu"
+    assert config.targets["npu-a3"] == "npu"
     assert set(config.images) == {"cpu-default", "npu-a3-cann90"}
     assert config.images["cpu-default"].kind == "host"
     assert config.images["cpu-default"].ref == "python:3.11"
@@ -56,15 +55,15 @@ def test_config_resources(config: CiConfig) -> None:
 
 
 def test_runner_selection_uses_the_smallest_enough_capacity(config: CiConfig) -> None:
-    assert config.runner_for("npu-a3", 1).name == "npu-a3/2"
-    assert config.runner_for("npu-a3", 2).name == "npu-a3/2"
-    assert config.runner_for("npu-a3", 3).name == "npu-a3/4"
-    assert config.runner_for("npu-a3", 5).name == "npu-a3/6"
-    assert config.runner_for("npu-a3", 7).name == "npu-a3/8"
-    assert config.runner_for("npu-a3", 9).name == "npu-a3/16"
-    assert config.runner_for("cpu", 8).name == "cpu/8"
+    assert config.get_runner("npu-a3", 1).name == "npu-a3/2"
+    assert config.get_runner("npu-a3", 2).name == "npu-a3/2"
+    assert config.get_runner("npu-a3", 3).name == "npu-a3/4"
+    assert config.get_runner("npu-a3", 5).name == "npu-a3/6"
+    assert config.get_runner("npu-a3", 7).name == "npu-a3/8"
+    assert config.get_runner("npu-a3", 9).name == "npu-a3/16"
+    assert config.get_runner("cpu", 8).name == "cpu/8"
     with pytest.raises(CiConfigError, match="no runner"):
-        config.runner_for("cpu", 9)
+        config.get_runner("cpu", 9)
 
 
 def test_profile_selects_test_areas_and_images(config: CiConfig) -> None:
@@ -205,19 +204,20 @@ def test_test_areas_must_be_explicit(config: CiConfig) -> None:
 
 def test_unknown_target_fails_closed(config: CiConfig) -> None:
     with pytest.raises(CiConfigError, match="unknown target"):
-        config.target_for("npu-a5")
+        config.get_device("npu-a5")
 
 
 def test_a5_extends_by_target_image_runner_and_profile(config: CiConfig) -> None:
-    target = CiTarget(name="npu-a5", device="npu")
+    target = "npu-a5"
+    device = "npu"
     image = RuntimeImage(
         image_id="npu-a5-cann90",
-        target=target.name,
+        target=target,
         kind="container",
         ref="",
     )
     runner = CiRunner(
-        target=target.name,
+        target=target,
         rank_capacity=2,
         runner="linux-aarch64-a5-800i-2",
     )
@@ -237,14 +237,14 @@ def test_a5_extends_by_target_image_runner_and_profile(config: CiConfig) -> None
     )
     candidate = replace(
         config,
-        targets={**config.targets, target.name: target},
+        targets={**config.targets, target: device},
         images={**config.images, image.image_id: image},
         runners=(*config.runners, runner),
         test_profiles={**config.test_profiles, pr.ci_type: profile},
     )
 
     assert candidate.test_profile("pull_request").selections[-1].image == "npu-a5-cann90"
-    assert candidate.runner_for("npu-a5", 2) == runner
+    assert candidate.get_runner("npu-a5", 2) == runner
 
 
 def test_venv_inheritance_is_explicit(config: CiConfig) -> None:

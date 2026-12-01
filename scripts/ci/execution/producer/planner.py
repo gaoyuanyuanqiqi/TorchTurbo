@@ -35,7 +35,6 @@ from .config import (
     CiConfig,
     CiConfigError,
     CiRunner,
-    CiTarget,
     IntegrationSuite,
     TestProfile,
     area_selected,
@@ -92,7 +91,7 @@ class _ResolvedTestScope:
 class _PytestGroup:
     suite: str
     device: str
-    target: CiTarget
+    target: str
     image: ResolvedImage
     venv_name: str
     entries: dict[str, PytestFact] = field(default_factory=dict)
@@ -299,7 +298,11 @@ def _runtime(
 ) -> Runtime:
     """Expand configuration references into the runtime contract."""
     return Runtime(
-        device=device, target=target, ranks=ranks, runner=runner.name,
+        device=device,
+        target=target,
+        ranks=ranks,
+        runner_label=runner.runner,
+        container_options=runner.container_options,
         image=image,
         venv=config.venvs[venv_name],
     )
@@ -313,7 +316,7 @@ def _pytest_job(
 ) -> Job | None:
     """Build one pytest Job or record why it cannot be built."""
     try:
-        runner = config.runner_for(group.target.name, group.max_ranks)
+        runner = config.get_runner(group.target, group.max_ranks)
     except CiConfigError as exc:
         issues.extend(exc.issues)
         return None
@@ -353,7 +356,7 @@ def _pytest_job(
         id=job_id, kind="pytest", allowed_skip_reasons=(),
         timeout_minutes=job_timeout,
         runtime=_runtime(
-            config, group.device, group.target.name, group.max_ranks,
+            config, group.device, group.target, group.max_ranks,
             group.image, group.venv_name, runner,
         ),
         tasks=tuple(tasks),
@@ -380,11 +383,12 @@ def _pytest_jobs(
     }
     venvs: dict[str, str] = {}
     for selection in test_scope.selections:
-        target = config.target_for(selection.image.target)
+        target = selection.image.target
+        device = config.get_device(target)
         for fact in facts.pytest:
             if not area_selected(selection.test_areas, f"pytest/{fact.suite}"):
                 continue
-            if target.device not in fact.devices:
+            if device not in fact.devices:
                 continue
             if fact.path not in venvs:
                 venv_name, venv_issues = config.resolve_pytest_venv(
@@ -395,18 +399,18 @@ def _pytest_jobs(
             venv_name = venvs[fact.path]
             if not venv_name:
                 continue
-            key = (fact.suite, target.device, target.name,
+            key = (fact.suite, device, target,
                    selection.image.image_id, venv_name)
             group = groups.setdefault(
                 key,
                 _PytestGroup(
-                    suite=fact.suite, device=target.device, target=target,
+                    suite=fact.suite, device=device, target=target,
                     image=selection.image, venv_name=venv_name,
                 ),
             )
             group.entries.setdefault(fact.path, fact)
             group.max_ranks = max(
-                group.max_ranks, fact.ranks_by_device.get(target.device, 1)
+                group.max_ranks, fact.ranks_by_device.get(device, 1)
             )
 
     jobs: list[Job] = []
@@ -503,9 +507,9 @@ def _integration_job(
     issues: list[Diagnostic],
 ) -> Job | None:
     """Build one integration Job or record why it cannot be built."""
-    target = config.target_for(selection.image.target)
+    target = selection.image.target
     try:
-        runner = config.runner_for(target.name, case.ranks)
+        runner = config.get_runner(target, case.ranks)
     except CiConfigError as exc:
         issues.extend(exc.issues)
         return None
@@ -522,13 +526,13 @@ def _integration_job(
     job_id = _claim_job_id(
         slugify(f"integration-{case.suite}-{case.case_id}"),
         job_ids,
-        f"{target.name}-{selection.image.image_id}-{runner.name}",
+        f"{target}-{selection.image.image_id}-{runner.name}",
     )
     return Job(
         id=job_id, kind="integration", allowed_skip_reasons=(),
         timeout_minutes=job_timeout,
         runtime=_runtime(
-            config, case.device, target.name, case.ranks,
+            config, case.device, target, case.ranks,
             selection.image, suite.framework_venvs[case.framework], runner,
         ),
         tasks=(TestTask(
@@ -560,10 +564,10 @@ def _integration_jobs(
         issues,
     )
     for selection, case in selected_cases:
-        target = config.target_for(selection.image.target)
-        if case.device != target.device:
+        target = selection.image.target
+        if case.device != config.get_device(target):
             continue
-        key = (case.suite, case.case_id, target.name, selection.image.image_id)
+        key = (case.suite, case.case_id, target, selection.image.image_id)
         if key in seen:
             continue
         seen.add(key)
