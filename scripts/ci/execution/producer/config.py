@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Load and validate the single CI configuration."""
+"""Load CI configuration and validate configuration-local references."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
-import yaml
+from omegaconf import OmegaConf
+from omegaconf.errors import OmegaConfBaseException
+from yaml import YAMLError
 
-from ...contracts.base import DEVICES, SUITES, Diagnostic, DiagnosticError
+from ...contracts.base import (
+    CI_CONFIG_PATH,
+    DEVICES,
+    PROFILE_NAMES,
+    SUITES,
+    Diagnostic,
+    DiagnosticError,
+)
 from ...contracts.planner_contract import VenvSpec
 from ...image.image_config import ImageError, RuntimeImage, load_runtime_images
-
-CONFIG_PATH = Path("scripts/ci/config/ci.yml")
-PROFILE_NAMES = ("pull_request", "nightly")
-
 
 class CiConfigError(DiagnosticError):
     """Raised when CI configuration or a cross-reference is invalid."""
@@ -34,279 +39,360 @@ class CiRunner:
 
 
 @dataclass(frozen=True)
-class PytestAreas:
-    job_timeout_minutes: dict[str, int]
-    step_timeout_minutes: dict[str, int]
-    model_venvs: dict[str, str]
-    framework_venvs: dict[str, str]
-    combo_venvs: dict[str, str]
-    overrides: dict[str, str]
+class CiOverride:
+    venv: str | None = None
+    job_timeout_minutes: int | None = None
 
 
 @dataclass(frozen=True)
-class IntegrationOverride:
-    job_timeout_minutes: int | None = None
-    step_timeout_minutes: int | None = None
+class PytestSuite:
+    job_timeout_minutes: dict[str, int]
+    model_venvs: dict[str, str] = field(default_factory=dict)
+    framework_venvs: dict[str, str] = field(default_factory=dict)
+    combo_venvs: dict[str, str] = field(default_factory=dict)
+    overrides: dict[str, CiOverride] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class IntegrationSuite:
-    name: str
     job_timeout_minutes: dict[str, int]
-    step_timeout_minutes: dict[str, int]
-    framework_venvs: dict[str, str]
-    overrides: dict[str, IntegrationOverride]
+    framework_venvs: dict[str, str] = field(default_factory=dict)
+    overrides: dict[str, CiOverride] = field(default_factory=dict)
 
-    def job_timeout_minutes_for(self, device: str, case_id: str) -> int:
+    def timeout(self, device: str, case_id: str) -> int:
         override = self.overrides.get(case_id)
         if override is not None and override.job_timeout_minutes is not None:
             return override.job_timeout_minutes
         return self.job_timeout_minutes[device]
 
-    def step_timeout_minutes_for(self, device: str, case_id: str) -> int:
-        override = self.overrides.get(case_id)
-        if override is not None and override.step_timeout_minutes is not None:
-            return override.step_timeout_minutes
-        return self.step_timeout_minutes[device]
+
+@dataclass(frozen=True)
+class RunnerConfig:
+    capacities: list[int]
+    label: str | None = None
+    label_prefix: str | None = None
+    container_options: str = "--user root"
+
+
+@dataclass(frozen=True)
+class VenvConfig:
+    requirements: list[str] = field(default_factory=list)
+    overrides: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ScopeConfig:
+    pytest: list[str] | None = None
+    integration: list[str] | None = None
 
 
 @dataclass(frozen=True)
 class ProfileSelection:
     image: str
-    test_areas: tuple[str, ...] | None
+    scope: ScopeConfig
 
-
-def area_selected(test_areas: tuple[str, ...] | None, area_id: str) -> bool:
-    if test_areas is None:
-        return True
-    group = area_id.split("/", 1)[0]
-    return area_id in test_areas or f"{group}/all" in test_areas
+    @property
+    def test_areas(self) -> tuple[str, ...]:
+        return tuple(
+            f"{group}/{value}"
+            for group, values in (
+                ("pytest", self.scope.pytest),
+                ("integration", self.scope.integration),
+            )
+            for value in values or ()
+        )
 
 
 @dataclass(frozen=True)
-class TestProfile:
-    ci_type: str
-    selections: tuple[ProfileSelection, ...]
+class ResourcesConfig:
+    devices: dict[str, list[str]]
+    python: str
+    images: dict[str, dict[str, Any]]
+    runners: dict[str, RunnerConfig]
+    venvs: dict[str, VenvConfig]
+
+
+@dataclass(frozen=True)
+class TestConfig:
+    pytest: PytestSuite
+    integration: dict[str, IntegrationSuite]
 
 
 @dataclass(frozen=True)
 class CiConfig:
-    root: Path
-    targets: dict[str, str]
-    images: dict[str, RuntimeImage]
-    venvs: dict[str, VenvSpec]
-    runners: tuple[CiRunner, ...]
-    pytest_areas: PytestAreas
-    integration_suites: dict[str, IntegrationSuite]
-    test_profiles: dict[str, TestProfile]
+    resources: ResourcesConfig
+    test_config: TestConfig
+    test_profiles: dict[str, list[ProfileSelection]]
+    images: dict[str, RuntimeImage] = field(default_factory=dict)
 
-    def get_device(self, target: str) -> str:
-        device = self.targets.get(target)
-        if device is None:
-            raise CiConfigError([_issue(target, f"unknown target {target!r}")])
-        return device
-
-    def get_runner(self, target: str, ranks: int) -> CiRunner:
-        candidates = [
-            runner for runner in self.runners
-            if runner.target == target and runner.rank_capacity >= ranks
-        ]
-        if not candidates:
-            raise CiConfigError([_issue(
-                target,
-                f"target {target!r} has no runner with rank_capacity >= {ranks}",
-            )])
-        return min(candidates, key=lambda runner: runner.rank_capacity)
-
-    def test_profile(self, name: str) -> TestProfile:
-        profile = self.test_profiles.get(name)
-        if profile is None:
-            raise CiConfigError([_issue(name, f"unknown test profile {name!r}")])
-        return profile
-
-    def device_is_configured(self, device: str) -> bool:
-        return device in self.targets.values()
-
-    def integration_suite(self, name: str) -> IntegrationSuite:
-        suite = self.integration_suites.get(name)
-        if suite is None:
-            raise CiConfigError([_issue(name, f"unknown integration suite {name!r}")])
-        return suite
-
-    def resolve_pytest_venv(
-        self, path: str, families: Iterable[str], frameworks: Iterable[str]
-    ) -> tuple[str, list[Diagnostic]]:
-        override = self.pytest_areas.overrides.get(path)
-        if override is not None:
-            return override, []
-        family_set = set(families)
-        framework_set = set(frameworks)
-        if len(framework_set) > 1:
-            return "", [_issue(
-                path,
-                "a multi-framework test needs an explicit override",
-                "multi-framework-venv",
-            )]
-        family_venvs = {
-            self.pytest_areas.model_venvs.get(family, "default")
-            for family in family_set
+    @property
+    def targets(self) -> dict[str, str]:
+        return {
+            target: device
+            for device, targets in self.resources.devices.items()
+            for target in targets
         }
-        if len(family_venvs) > 1:
-            return "", [_issue(
-                path,
-                "a test cannot use multiple model-family venvs",
-                "multi-family-venv",
-            )]
-        family_venv = next(iter(family_venvs), "default")
-        framework = next(iter(framework_set), "")
-        if family_set and framework and family_venv != "default":
-            family = next(iter(family_set))
-            combo = self.pytest_areas.combo_venvs.get(f"{family}+{framework}")
-            if combo is None:
-                return "", [_issue(
-                    path,
-                    f"no venv for family={family} framework={framework}",
-                    "missing-combo-venv",
-                )]
-            return combo, []
-        if framework:
-            venv = self.pytest_areas.framework_venvs.get(framework)
-            if venv is None:
-                return "", [_issue(
-                    path,
-                    f"no venv for framework={framework}",
-                    "missing-framework-venv",
-                )]
-            return venv, []
-        return family_venv, []
+
+    @property
+    def venvs(self) -> dict[str, VenvSpec]:
+        return {
+            name: VenvSpec(
+                name,
+                self.resources.python,
+                tuple(value.requirements),
+                tuple(value.overrides),
+                None,
+            )
+            for name, value in self.resources.venvs.items()
+        }
+
+    @property
+    def runners(self) -> tuple[CiRunner, ...]:
+        return tuple(sorted(
+            (
+                CiRunner(
+                    target,
+                    capacity,
+                    value.label or f"{value.label_prefix}-{capacity}",
+                    value.container_options,
+                )
+                for target, value in self.resources.runners.items()
+                for capacity in sorted(set(value.capacities))
+            ),
+            key=lambda runner: (runner.target, runner.rank_capacity),
+        ))
 
 
 def _issue(path: str, message: str, code: str = "invalid-ci-config") -> Diagnostic:
     return Diagnostic(code=code, location=path, message=message)
 
 
-def _map(value: Any, path: str, issues: list[Diagnostic]) -> dict[str, Any]:
-    if not isinstance(value, dict):
-        issues.append(_issue(path, "must be a mapping"))
-        return {}
-    return value
+def _error_location(exc: Exception) -> str:
+    key = getattr(exc, "full_key", None)
+    if key:
+        return str(key)
+    mark = getattr(exc, "problem_mark", None)
+    if mark is not None:
+        return f"{CI_CONFIG_PATH.as_posix()}:{mark.line + 1}"
+    return CI_CONFIG_PATH.as_posix()
 
 
-def _strings(value: Any, path: str, issues: list[Diagnostic]) -> tuple[str, ...]:
-    if value is None:
-        return ()
-    if isinstance(value, str):
-        return (value,)
-    if isinstance(value, list) and all(isinstance(item, str) for item in value):
-        return tuple(value)
-    issues.append(_issue(path, "must be a string or list of strings"))
-    return ()
+def _load_document(path: Path) -> CiConfig:
+    try:
+        raw = OmegaConf.load(path)
+        merged = OmegaConf.merge(OmegaConf.structured(CiConfig), raw)
+        return OmegaConf.to_object(merged)
+    except (OSError, ValueError, YAMLError, OmegaConfBaseException) as exc:
+        message = str(exc).splitlines()[0] or type(exc).__name__
+        raise CiConfigError([_issue(_error_location(exc), message)]) from exc
 
 
-def _int(value: Any, path: str, issues: list[Diagnostic], minimum: int = 0) -> int:
-    if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
-        issues.append(_issue(path, f"must be an integer >= {minimum}"))
-        return minimum
-    return value
-
-
-def _int_list(value: Any, path: str, issues: list[Diagnostic]) -> tuple[int, ...]:
-    if not isinstance(value, list) or not value:
-        issues.append(_issue(path, "must be a non-empty list"))
-        return ()
-    return tuple(sorted({
-        _int(item, path, issues, 1) for item in value
-    }))
-
-
-def _timeouts(value: Any, path: str, issues: list[Diagnostic]) -> dict[str, int]:
-    result: dict[str, int] = {}
-    for device, timeout in _map(value, path, issues).items():
+def _validate_timeouts(
+    values: dict[str, int],
+    path: str,
+    issues: list[Diagnostic],
+) -> None:
+    for device, timeout in values.items():
         if device not in DEVICES:
             issues.append(_issue(f"{path}.{device}", "unknown device"))
-        else:
-            result[device] = _int(timeout, f"{path}.{device}", issues, 1)
-    return result
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < 1:
+            issues.append(_issue(
+                f"{path}.{device}", "must be an integer >= 1"
+            ))
 
 
-def _timeout_defaults(
-    value: Any, path: str, issues: list[Diagnostic]
-) -> tuple[dict[str, int], dict[str, int]]:
-    defaults = _map(value, path, issues)
-    return (
-        _timeouts(
-            defaults.get("job_timeout_minutes"),
-            f"{path}.job_timeout_minutes",
-            issues,
-        ),
-        _timeouts(
-            defaults.get("step_timeout_minutes"),
-            f"{path}.step_timeout_minutes",
-            issues,
-        ),
-    )
+def _validate_venvs(
+    values: dict[str, str],
+    path: str,
+    venvs: dict[str, VenvConfig],
+    issues: list[Diagnostic],
+) -> None:
+    for name, venv in values.items():
+        if venv not in venvs:
+            issues.append(_issue(
+                f"{path}.{name}", f"unknown venv {venv!r}"
+            ))
 
 
-def _venv_map(
-    value: Any, path: str, venvs: dict[str, VenvSpec], issues: list[Diagnostic]
-) -> dict[str, str]:
-    mapping = _map(value, path, issues)
-    for name, venv in mapping.items():
-        if str(venv) not in venvs:
-            issues.append(_issue(f"{path}.{name}", f"unknown venv {venv!r}"))
-    return {name: str(venv) for name, venv in mapping.items()}
+def _validate_override(
+    override: CiOverride,
+    path: str,
+    venvs: dict[str, VenvConfig],
+    issues: list[Diagnostic],
+) -> None:
+    if override.venv is not None and override.venv not in venvs:
+        issues.append(_issue(
+            f"{path}.venv", f"unknown venv {override.venv!r}"
+        ))
+    timeout = override.job_timeout_minutes
+    if timeout is not None and (
+        isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < 1
+    ):
+        issues.append(_issue(
+            f"{path}.job_timeout_minutes", "must be an integer >= 1"
+        ))
 
 
-def _optional_int(
-    value: Any, path: str, issues: list[Diagnostic]
-) -> int | None:
-    return _int(value, path, issues, 1) if value is not None else None
+def _validate_scope(
+    values: list[str] | None,
+    path: str,
+    group: str,
+    suites: set[str],
+    issues: list[Diagnostic],
+) -> None:
+    if values is None:
+        issues.append(_issue(path, "must be explicit: use [all] or []"))
+        return
+    if "all" in values and len(values) != 1:
+        issues.append(_issue(path, "[all] cannot be combined with TestAreas"))
+    for value in values:
+        if value == "all":
+            continue
+        if group == "pytest" and value not in SUITES:
+            issues.append(_issue(path, f"unknown TestArea {value!r}"))
+        elif group == "integration":
+            suite, separator, case = value.partition("/")
+            if not separator or not case or suite not in suites:
+                issues.append(_issue(path, f"unknown TestArea {value!r}"))
 
 
-def _integration_overrides(
-    value: Any, path: str, issues: list[Diagnostic]
-) -> dict[str, IntegrationOverride]:
-    overrides: dict[str, IntegrationOverride] = {}
-    for case_id, item in _map(value, path, issues).items():
-        where = f"{path}.{case_id}"
-        override = _map(item, where, issues)
-        overrides[case_id] = IntegrationOverride(
-            job_timeout_minutes=_optional_int(
-                override.get("job_timeout_minutes"),
-                f"{where}.job_timeout_minutes",
-                issues,
-            ),
-            step_timeout_minutes=_optional_int(
-                override.get("step_timeout_minutes"),
-                f"{where}.step_timeout_minutes",
-                issues,
-            ),
-        )
-    return overrides
-
-
-def _load_targets(raw: Any, issues: list[Diagnostic]) -> dict[str, str]:
+def _validate(
+    config: CiConfig,
+    root: Path,
+    images: dict[str, RuntimeImage],
+    images_valid: bool,
+    issues: list[Diagnostic],
+) -> None:
+    resources = config.resources
     targets: dict[str, str] = {}
-    for device, names in _map(raw, "resources.devices", issues).items():
+    for device, names in resources.devices.items():
         path = f"resources.devices.{device}"
         if device not in DEVICES:
             issues.append(_issue(path, "unknown device"))
-        if not isinstance(names, list) or not names:
+        if not names:
             issues.append(_issue(path, "must be a non-empty target list"))
-            continue
         for name in names:
-            target = str(name)
-            if target in targets:
+            target = name.strip()
+            if not target:
+                issues.append(_issue(path, "target name must not be empty"))
+            elif target in targets:
                 issues.append(_issue(path, f"duplicate target {target!r}"))
-                continue
-            targets[target] = device
-    return targets
+            else:
+                targets[target] = device
+
+    if not resources.python:
+        issues.append(_issue("resources.python", "python version is required"))
+    for name, venv in resources.venvs.items():
+        for relative in venv.requirements:
+            if not (root / relative).is_file():
+                issues.append(_issue(
+                    f"resources.venvs.{name}", f"missing file {relative!r}"
+                ))
+    if "default" not in resources.venvs:
+        issues.append(_issue("resources.venvs", "default venv is required"))
+
+    for target, runner in resources.runners.items():
+        path = f"resources.runners.{target}"
+        if target not in targets:
+            issues.append(_issue(path, f"unknown target {target!r}"))
+            continue
+        capacities = set(runner.capacities)
+        if not capacities or any(
+            isinstance(capacity, bool)
+            or not isinstance(capacity, int)
+            or capacity < 1
+            for capacity in capacities
+        ):
+            issues.append(_issue(
+                f"{path}.capacities", "must contain integers >= 1"
+            ))
+        if bool(runner.label) == bool(runner.label_prefix):
+            issues.append(_issue(
+                path, "set exactly one of label or label_prefix"
+            ))
+        elif runner.label and len(capacities) != 1:
+            issues.append(_issue(
+                f"{path}.label", "requires exactly one capacity"
+            ))
+
+    pytest_suite = config.test_config.pytest
+    pytest_path = "test_config.pytest"
+    _validate_timeouts(
+        pytest_suite.job_timeout_minutes,
+        f"{pytest_path}.job_timeout_minutes",
+        issues,
+    )
+    for field_name, values in (
+        ("model_venvs", pytest_suite.model_venvs),
+        ("framework_venvs", pytest_suite.framework_venvs),
+        ("combo_venvs", pytest_suite.combo_venvs),
+    ):
+        _validate_venvs(values, f"{pytest_path}.{field_name}", resources.venvs, issues)
+    for test_path, override in pytest_suite.overrides.items():
+        _validate_override(
+            override,
+            f"{pytest_path}.overrides.{test_path}",
+            resources.venvs,
+            issues,
+        )
+
+    suites = set(config.test_config.integration)
+    for name, suite in config.test_config.integration.items():
+        path = f"test_config.integration.{name}"
+        _validate_timeouts(
+            suite.job_timeout_minutes,
+            f"{path}.job_timeout_minutes",
+            issues,
+        )
+        _validate_venvs(
+            suite.framework_venvs,
+            f"{path}.framework_venvs",
+            resources.venvs,
+            issues,
+        )
+        for case_id, override in suite.overrides.items():
+            _validate_override(
+                override,
+                f"{path}.overrides.{case_id}",
+                resources.venvs,
+                issues,
+            )
+
+    for profile_name, selections in config.test_profiles.items():
+        path = f"test_profiles.{profile_name}"
+        if not selections:
+            issues.append(_issue(path, "at least one selection is required"))
+        seen: set[str] = set()
+        for index, selection in enumerate(selections):
+            where = f"{path}[{index}]"
+            if images_valid and selection.image not in images:
+                issues.append(_issue(f"{where}.image", "unknown image"))
+            if selection.image in seen:
+                issues.append(_issue(where, "duplicate image selection"))
+            seen.add(selection.image)
+            _validate_scope(
+                selection.scope.pytest,
+                f"{where}.scope.pytest",
+                "pytest",
+                suites,
+                issues,
+            )
+            _validate_scope(
+                selection.scope.integration,
+                f"{where}.scope.integration",
+                "integration",
+                suites,
+                issues,
+            )
+    for name in PROFILE_NAMES:
+        if name not in config.test_profiles:
+            issues.append(_issue(
+                "test_profiles", f"required test profile {name!r} is missing"
+            ))
 
 
 def bind_image_refs(config: CiConfig, refs: dict[str, str]) -> CiConfig:
     """Return a config with runtime image refs replaced by pinned values."""
-    if not refs:
-        return config
     issues = [
         _issue(f"resources.images.{name}", "no image definition")
         for name in sorted(set(refs) - set(config.images))
@@ -314,8 +400,9 @@ def bind_image_refs(config: CiConfig, refs: dict[str, str]) -> CiConfig:
     images: dict[str, RuntimeImage] = {}
     for name, image in config.images.items():
         ref = refs.get(name) or image.ref
-        digest = ref.rpartition("@")[2]
-        if image.kind == "container" and not digest.startswith("sha256:"):
+        if image.kind == "container" and not ref.rpartition("@")[2].startswith(
+            "sha256:"
+        ):
             issues.append(_issue(
                 f"resources.images.{name}.ref", "must be digest-pinned"
             ))
@@ -325,272 +412,18 @@ def bind_image_refs(config: CiConfig, refs: dict[str, str]) -> CiConfig:
     return replace(config, images=images)
 
 
-def _load_venvs(
-    raw: Any, root: Path, issues: list[Diagnostic]
-) -> dict[str, VenvSpec]:
-    venvs: dict[str, VenvSpec] = {}
-    for name, value in _map(raw, "resources.venvs", issues).items():
-        path = f"resources.venvs.{name}"
-        row = _map(value, path, issues)
-        requirements = _strings(row.get("requirements"), f"{path}.requirements", issues)
-        overrides = _strings(row.get("overrides"), f"{path}.overrides", issues)
-        for relative in requirements:
-            if not (root / relative).is_file():
-                issues.append(_issue(path, f"missing file {relative!r}"))
-        python = str(row.get("python") or "")
-        if not python:
-            issues.append(_issue(f"{path}.python", "python version is required"))
-        venvs[name] = VenvSpec(
-            name=name,
-            python=python,
-            requirements=requirements,
-            overrides=overrides,
-            extends=None,
-        )
-    if "default" not in venvs:
-        issues.append(_issue("resources.venvs", "default venv is required"))
-    return venvs
-
-
-def _load_runners(
-    raw: Any, targets: dict[str, str], issues: list[Diagnostic]
-) -> tuple[CiRunner, ...]:
-    rows = _map(raw, "resources.runners", issues)
-    runners: list[CiRunner] = []
-    for target, value in rows.items():
-        path = f"resources.runners.{target}"
-        row = _map(value, path, issues)
-        capacities = _int_list(row.get("capacities"), f"{path}.capacities", issues)
-        label = str(row.get("label") or "")
-        prefix = str(row.get("label_prefix") or "")
-        if target not in targets:
-            issues.append(_issue(path, "unknown target"))
-            continue
-        if bool(label) == bool(prefix):
-            issues.append(_issue(path, "set exactly one of label or label_prefix"))
-            continue
-        if label and len(capacities) != 1:
-            issues.append(_issue(f"{path}.label", "requires exactly one capacity"))
-            continue
-        for capacity in capacities:
-            runners.append(CiRunner(
-                target,
-                capacity,
-                label or f"{prefix}-{capacity}",
-                str(row.get("container_options") or "--user root"),
-            ))
-    return tuple(sorted(runners, key=lambda item: (item.target, item.rank_capacity)))
-
-
-def _load_pytest(
-    raw: Any, venvs: dict[str, VenvSpec], root: Path, issues: list[Diagnostic]
-) -> PytestAreas:
-    row = _map(raw, "test_areas.unit_tests", issues)
-    job_timeout_minutes, step_timeout_minutes = _timeout_defaults(
-        row.get("defaults"),
-        "test_areas.unit_tests.defaults",
-        issues,
-    )
-    model_venvs = _venv_map(
-        row.get("model_venvs"), "test_areas.unit_tests.model_venvs", venvs, issues
-    )
-    framework_venvs = _venv_map(
-        row.get("framework_venvs"),
-        "test_areas.unit_tests.framework_venvs",
-        venvs,
-        issues,
-    )
-    combo_venvs = _venv_map(
-        row.get("combo_venvs"), "test_areas.unit_tests.combo_venvs", venvs, issues
-    )
-    overrides: dict[str, str] = {}
-    for path, value in _map(
-        row.get("overrides"), "test_areas.unit_tests.overrides", issues
-    ).items():
-        where = f"test_areas.unit_tests.overrides.{path}"
-        override = _map(value, where, issues)
-        venv = str(override.get("venv") or "")
-        if venv not in venvs:
-            issues.append(_issue(f"{where}.venv", "unknown venv"))
-        if not (root / path).is_file():
-            issues.append(_issue(where, "test file is missing"))
-        overrides[path] = venv
-    return PytestAreas(
-        job_timeout_minutes=job_timeout_minutes,
-        step_timeout_minutes=step_timeout_minutes,
-        model_venvs=model_venvs,
-        framework_venvs=framework_venvs,
-        combo_venvs=combo_venvs,
-        overrides=overrides,
-    )
-
-
-def _load_integration(
-    raw: Any, venvs: dict[str, VenvSpec], issues: list[Diagnostic]
-) -> dict[str, IntegrationSuite]:
-    row = _map(raw, "test_areas.integration_tests", issues)
-    suites: dict[str, IntegrationSuite] = {}
-    for name, value in _map(
-        row.get("suites"), "test_areas.integration_tests.suites", issues
-    ).items():
-        path = f"test_areas.integration_tests.suites.{name}"
-        suite = _map(value, path, issues)
-        job_timeout_minutes, step_timeout_minutes = _timeout_defaults(
-            suite.get("defaults"),
-            f"{path}.defaults",
-            issues,
-        )
-        framework_venvs = _venv_map(
-            suite.get("framework_venvs"),
-            f"{path}.framework_venvs",
-            venvs,
-            issues,
-        )
-        overrides = _integration_overrides(
-            suite.get("overrides"), f"{path}.overrides", issues
-        )
-        suites[name] = IntegrationSuite(
-            name=name,
-            job_timeout_minutes=job_timeout_minutes,
-            step_timeout_minutes=step_timeout_minutes,
-            framework_venvs=framework_venvs,
-            overrides=overrides,
-        )
-    return suites
-
-
-def _test_area_group(
-    raw: Any,
-    path: str,
-    group: str,
-    suites: set[str],
-    issues: list[Diagnostic],
-) -> tuple[str, ...]:
-    if raw is None:
-        issues.append(_issue(path, "must be explicit: use [all] or []"))
-        return ()
-    values = _strings(raw, path, issues)
-    if not values:
-        return ()
-    if "all" in values:
-        if len(values) != 1:
-            issues.append(_issue(path, "[all] cannot be combined with TestAreas"))
-        return ("all",)
-    for value in values:
-        if group == "unit_tests":
-            if value not in SUITES:
-                issues.append(_issue(path, f"unknown TestArea {value!r}"))
-        else:
-            suite, separator, case = value.partition("/")
-            if not separator or not case or suite not in suites:
-                issues.append(_issue(path, f"unknown TestArea {value!r}"))
-    return values
-
-
-def _profile_test_areas(
-    raw: Any,
-    path: str,
-    suites: set[str],
-    issues: list[Diagnostic],
-) -> tuple[str, ...]:
-    row = _map(raw, path, issues)
-    groups = {
-        "unit_tests": "pytest",
-        "integration_tests": "integration",
-    }
-    for name in set(row) - set(groups):
-        issues.append(_issue(f"{path}.{name}", "unknown TestArea group"))
-    selected: list[str] = []
-    for group, prefix in groups.items():
-        values = _test_area_group(
-            row.get(group),
-            f"{path}.{group}",
-            group,
-            suites,
-            issues,
-        )
-        selected.extend(f"{prefix}/{value}" for value in values)
-    return tuple(selected)
-
-
-def _load_test_profiles(
-    raw: Any,
-    images: dict[str, RuntimeImage],
-    suites: set[str],
-    issues: list[Diagnostic],
-) -> dict[str, TestProfile]:
-    profiles: dict[str, TestProfile] = {}
-    for name, value in _map(raw, "test_profiles", issues).items():
-        path = f"test_profiles.{name}"
-        if not isinstance(value, list):
-            issues.append(_issue(path, "must be a list of selections"))
-            value = []
-        if not value:
-            issues.append(_issue(path, "at least one selection is required"))
-        selections: list[ProfileSelection] = []
-        seen: set[str] = set()
-        for index, item in enumerate(value):
-            where = f"{path}[{index}]"
-            selection = _map(item, where, issues)
-            image = str(selection.get("image") or "")
-            if image not in images:
-                issues.append(_issue(f"{where}.image", "unknown image"))
-            if image in seen:
-                issues.append(_issue(where, "duplicate image selection"))
-            seen.add(image)
-            selections.append(ProfileSelection(
-                image,
-                _profile_test_areas(
-                    selection.get("test_areas"),
-                    f"{where}.test_areas",
-                    suites,
-                    issues,
-                ),
-            ))
-        profiles[name] = TestProfile(ci_type=name, selections=tuple(selections))
-    for name in PROFILE_NAMES:
-        if name not in profiles:
-            issues.append(_issue(
-                "test_profiles", f"required test profile {name!r} is missing"
-            ))
-    return profiles
-
-
 def load_config(root: Path) -> CiConfig:
     """Load ci.yml and validate all configuration-local cross references."""
+    config = _load_document(root / CI_CONFIG_PATH)
     issues: list[Diagnostic] = []
-    path = root / CONFIG_PATH
-    try:
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise CiConfigError([_issue(CONFIG_PATH.as_posix(), str(exc))]) from exc
-    document = _map(document, "ci", issues)
-    resources = _map(document.get("resources"), "resources", issues)
-    targets = _load_targets(resources.get("devices"), issues)
     try:
         images = load_runtime_images(root)
+        images_valid = True
     except ImageError as exc:
         issues.append(_issue("resources.images", str(exc)))
         images = {}
-    venvs = _load_venvs(resources.get("venvs"), root, issues)
-    runners = _load_runners(resources.get("runners"), targets, issues)
-    test_areas = _map(document.get("test_areas"), "test_areas", issues)
-    pytest_areas = _load_pytest(test_areas.get("unit_tests"), venvs, root, issues)
-    integration_suites = _load_integration(
-        test_areas.get("integration_tests"), venvs, issues
-    )
-    test_profiles = _load_test_profiles(
-        document.get("test_profiles"), images, set(integration_suites), issues
-    )
+        images_valid = False
+    _validate(config, root, images, images_valid, issues)
     if issues:
         raise CiConfigError(issues)
-    return CiConfig(
-        root=root,
-        targets=targets,
-        images=images,
-        venvs=venvs,
-        runners=runners,
-        pytest_areas=pytest_areas,
-        integration_suites=integration_suites,
-        test_profiles=test_profiles,
-    )
+    return replace(config, images=images)

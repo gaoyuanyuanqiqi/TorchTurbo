@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
+CI_CONFIG_PATH = Path("scripts/ci/config/ci.yml")
 DEVICES = ("cpu", "npu", "gpu")
 SUITES = ("core", "model", "adapter")
+PROFILE_NAMES = ("pull_request", "nightly")
 
 
 class ContractError(ValueError):

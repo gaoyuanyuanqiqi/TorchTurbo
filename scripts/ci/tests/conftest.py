@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 from scripts.ci.contracts.base import GitSource  # noqa: E402
 from scripts.ci.execution.producer.config import (  # noqa: E402
     CiConfig,
-    TestProfile,
+    ProfileSelection,
     bind_image_refs,
     load_config,
 )
@@ -23,6 +23,7 @@ from scripts.ci.execution.producer.facts import (  # noqa: E402
 )
 from scripts.ci.execution.producer.planner import (  # noqa: E402
     PlanOptions,
+    _profile,
     build_plan,
     source_for,
 )
@@ -60,13 +61,13 @@ def source(repo_root: Path) -> GitSource:
 
 
 @pytest.fixture(scope="session")
-def pr_profile(config: CiConfig) -> TestProfile:
-    return config.test_profile("pull_request")
+def pr_profile(config: CiConfig) -> list[ProfileSelection]:
+    return _profile(config, "pull_request")
 
 
 @pytest.fixture(scope="session")
-def nightly_profile(config: CiConfig) -> TestProfile:
-    return config.test_profile("nightly")
+def nightly_profile(config: CiConfig) -> list[ProfileSelection]:
+    return _profile(config, "nightly")
 
 
 @pytest.fixture(scope="session")

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Iterable
 
 from ...contracts.base import (
+    PROFILE_NAMES,
     SUITES,
     ContractError,
     Diagnostic,
@@ -31,13 +32,11 @@ from ...contracts.planner_contract import (
 )
 from ...image.image_config import RuntimeImage
 from .config import (
-    PROFILE_NAMES,
     CiConfig,
-    CiConfigError,
     CiRunner,
     IntegrationSuite,
-    TestProfile,
-    area_selected,
+    ProfileSelection,
+    PytestSuite,
 )
 from .facts import (
     INTEGRATION_RUNNER_SCRIPT,
@@ -103,9 +102,61 @@ def _issue(path: str, message: str, code: str = "invalid-plan") -> Diagnostic:
     return Diagnostic(code=code, location=path, message=message)
 
 
+def _device(config: CiConfig, target: str) -> str:
+    device = config.targets.get(target)
+    if device is None:
+        raise PlanError([_issue(
+            target, f"unknown target {target!r}", "unknown-target"
+        )])
+    return device
+
+
+def _runner(config: CiConfig, target: str, ranks: int) -> CiRunner:
+    candidates = [
+        runner for runner in config.runners
+        if runner.target == target and runner.rank_capacity >= ranks
+    ]
+    if not candidates:
+        raise PlanError([_issue(
+            target,
+            f"target {target!r} has no runner with rank_capacity >= {ranks}",
+            "missing-runner",
+        )])
+    return min(candidates, key=lambda runner: runner.rank_capacity)
+
+
+def _profile(config: CiConfig, name: str) -> list[ProfileSelection]:
+    profile = config.test_profiles.get(name)
+    if profile is None:
+        raise PlanError([_issue(
+            name, f"unknown test profile {name!r}", "unknown-profile"
+        )])
+    return profile
+
+
+def _suite(config: CiConfig, name: str) -> IntegrationSuite:
+    suite = config.test_config.integration.get(name)
+    if suite is None:
+        raise PlanError([_issue(
+            name, f"unknown integration suite {name!r}", "unknown-suite"
+        )])
+    return suite
+
+
 def slugify(value: str) -> str:
     """Return a lowercase identifier safe for Job IDs."""
     return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-") or "job"
+
+
+def is_test_area_selected(
+    test_areas: tuple[str, ...] | None,
+    area_id: str,
+) -> bool:
+    """Return whether a profile selects one test area."""
+    if test_areas is None:
+        return True
+    group = area_id.split("/", 1)[0]
+    return area_id in test_areas or f"{group}/all" in test_areas
 
 
 def _marker(device: str) -> str:
@@ -168,7 +219,8 @@ def source_for(
 
 def _select_profile_image_selections(
     config: CiConfig,
-    test_profile: TestProfile,
+    profile: list[ProfileSelection],
+    profile_name: str,
     image_filter: str,
     target_filter: str,
 ) -> tuple[ProfileImageSelection, ...]:
@@ -178,7 +230,7 @@ def _select_profile_image_selections(
             "image_filter", f"unknown image {image_filter!r}", "unknown-image"
         )])
     image_selections: list[ProfileImageSelection] = []
-    for index, selection in enumerate(test_profile.selections):
+    for index, selection in enumerate(profile):
         if image_filter and selection.image != image_filter:
             continue
         configured = config.images[selection.image]
@@ -188,8 +240,7 @@ def _select_profile_image_selections(
     if image_filter and not image_selections:
         raise PlanError([_issue(
             "image_filter",
-            f"test profile {test_profile.ci_type!r} "
-            f"does not select image {image_filter!r}",
+            f"test profile {profile_name!r} does not select image {image_filter!r}",
             "unused-image-filter",
         )])
     target_values = set(_values(target_filter))
@@ -212,13 +263,18 @@ def _select_profile_image_selections(
 
 def _resolve_profile_image_selections(
     config: CiConfig,
-    test_profile: TestProfile,
+    profile: list[ProfileSelection],
+    profile_name: str,
     image_filter: str,
     target_filter: str,
 ) -> tuple[_ResolvedScopeSelection, ...]:
     """Resolve the test profile's executable image selections."""
     image_selections = _select_profile_image_selections(
-        config, test_profile, image_filter, target_filter
+        config,
+        profile,
+        profile_name,
+        image_filter,
+        target_filter,
     )
     resolved: list[_ResolvedScopeSelection] = []
     for selection in image_selections:
@@ -248,13 +304,14 @@ def _resolve_profile_image_selections(
 
 def _resolve_test_scope(
     config: CiConfig,
-    test_profile: TestProfile,
+    profile: list[ProfileSelection],
     options: PlanOptions,
 ) -> _ResolvedTestScope:
     """Resolve one test profile into an executable scope."""
     selections = _resolve_profile_image_selections(
         config,
-        test_profile,
+        profile,
+        options.ci_type,
         options.image_filter,
         options.target_filter,
     )
@@ -270,13 +327,11 @@ def _required_container_images(
     """Return container images needed before the final plan is built."""
     if options.change_mode != "code":
         return ()
-    try:
-        test_profile = config.test_profile(options.ci_type)
-    except CiConfigError as exc:
-        raise PlanError(exc.issues) from exc
+    test_profile = _profile(config, options.ci_type)
     selections = _select_profile_image_selections(
         config,
         test_profile,
+        options.ci_type,
         options.image_filter,
         options.target_filter,
     )
@@ -316,15 +371,21 @@ def _pytest_job(
 ) -> Job | None:
     """Build one pytest Job or record why it cannot be built."""
     try:
-        runner = config.get_runner(group.target, group.max_ranks)
-    except CiConfigError as exc:
+        runner = _runner(config, group.target, group.max_ranks)
+    except PlanError as exc:
         issues.extend(exc.issues)
         return None
-    job_timeout = config.pytest_areas.job_timeout_minutes.get(group.device)
-    step_timeout = config.pytest_areas.step_timeout_minutes.get(group.device)
-    if job_timeout is None or step_timeout is None:
+    job_timeout = config.test_config.pytest.job_timeout_minutes.get(group.device)
+    for entry in group.entries.values():
+        override = config.test_config.pytest.overrides.get(entry.path)
+        if override is not None and override.job_timeout_minutes is not None:
+            job_timeout = max(
+                job_timeout or 0,
+                override.job_timeout_minutes,
+            )
+    if job_timeout is None:
         issues.append(_issue(
-            f"test_areas.unit_tests.defaults.{group.device}",
+            f"test_config.pytest.job_timeout_minutes.{group.device}",
             "missing pytest timeout for selected device",
         ))
         return None
@@ -344,7 +405,6 @@ def _pytest_job(
     tasks = [
         TestTask(
             id=f"{job_id}/{slugify(task_group)}-{slugify(label)}",
-            timeout_minutes=step_timeout,
             spec=PytestSpec(
                 suite=group.suite, device_marker=marker,
                 test_files=tuple(sorted({entry.path for entry in entries})),
@@ -374,7 +434,7 @@ def _pytest_jobs(
     selected_suites = {
         suite for suite in SUITES
         if any(
-            area_selected(s.test_areas, f"pytest/{suite}")
+            is_test_area_selected(s.test_areas, f"pytest/{suite}")
             for s in test_scope.selections
         )
     }
@@ -384,15 +444,21 @@ def _pytest_jobs(
     venvs: dict[str, str] = {}
     for selection in test_scope.selections:
         target = selection.image.target
-        device = config.get_device(target)
+        device = _device(config, target)
         for fact in facts.pytest:
-            if not area_selected(selection.test_areas, f"pytest/{fact.suite}"):
+            if not is_test_area_selected(
+                selection.test_areas,
+                f"pytest/{fact.suite}",
+            ):
                 continue
             if device not in fact.devices:
                 continue
             if fact.path not in venvs:
-                venv_name, venv_issues = config.resolve_pytest_venv(
-                    fact.path, fact.model_families, fact.frameworks
+                venv_name, venv_issues = _resolve_pytest_venv(
+                    config.test_config.pytest,
+                    fact.path,
+                    fact.model_families,
+                    fact.frameworks,
                 )
                 issues.extend(venv_issues)
                 venvs[fact.path] = venv_name
@@ -428,26 +494,89 @@ def _pytest_jobs(
     return jobs
 
 
+def _resolve_pytest_venv(
+    suite: PytestSuite,
+    path: str,
+    families: Iterable[str],
+    frameworks: Iterable[str],
+) -> tuple[str, list[Diagnostic]]:
+    """Resolve the venv selected by a pytest file's facts."""
+    override = suite.overrides.get(path)
+    if override is not None and override.venv is not None:
+        return override.venv, []
+    family_set = set(families)
+    framework_set = set(frameworks)
+    if len(framework_set) > 1:
+        return "", [_issue(
+            path,
+            "a multi-framework test needs an explicit override",
+            "multi-framework-venv",
+        )]
+    family_venvs = {
+        suite.model_venvs.get(family, "default")
+        for family in family_set
+    }
+    if len(family_venvs) > 1:
+        return "", [_issue(
+            path,
+            "a test cannot use multiple model-family venvs",
+            "multi-family-venv",
+        )]
+    family_venv = next(iter(family_venvs), "default")
+    framework = next(iter(framework_set), "")
+    if family_set and framework and family_venv != "default":
+        family = next(iter(family_set))
+        combo = suite.combo_venvs.get(f"{family}+{framework}")
+        if combo is None:
+            return "", [_issue(
+                path,
+                f"no venv for family={family} framework={framework}",
+                "missing-combo-venv",
+            )]
+        return combo, []
+    if framework:
+        venv = suite.framework_venvs.get(framework)
+        if venv is None:
+            return "", [_issue(
+                path,
+                f"no venv for framework={framework}",
+                "missing-framework-venv",
+            )]
+        return venv, []
+    return family_venv, []
+
+
+def _integration_venv(
+    suite: IntegrationSuite,
+    case: IntegrationFact,
+) -> str | None:
+    override = suite.overrides.get(case.case_id)
+    if override is not None and override.venv is not None:
+        return override.venv
+    return suite.framework_venvs.get(case.framework)
+
+
 def _integration_resources(
     config: CiConfig, case: IntegrationFact, issues: list[Diagnostic]
 ) -> IntegrationSuite | None:
     """Validate the suite and CI resources a selected case resolves to."""
     where = f"integration/{case.suite}/{case.case_id}"
     valid = True
-    if not config.device_is_configured(case.device):
+    if case.device not in config.targets.values():
         issues.append(_issue(
             f"{where}.device", f"no CI target for device {case.device!r}",
             "missing-integration-target",
         ))
         valid = False
     try:
-        suite = config.integration_suite(case.suite)
-    except CiConfigError as exc:
+        suite = _suite(config, case.suite)
+    except PlanError as exc:
         issues.extend(exc.issues)
         return None
-    if case.framework not in suite.framework_venvs:
+    if _integration_venv(suite, case) is None:
         issues.append(_issue(
-            f"test_areas.integration_tests.suites.{case.suite}.framework_venvs.{case.framework}",
+            f"test_config.integration.{case.suite}"
+            f".framework_venvs.{case.framework}",
             f"framework {case.framework!r} has no venv mapping",
             "missing-framework-venv",
         ))
@@ -476,7 +605,7 @@ def _selected_integration_cases(
             if case is None:
                 issues.append(_issue(
                     f"test_scope.selections[{selection.index}]"
-                    ".test_areas.integration_tests",
+                    ".scope.integration",
                     f"unknown integration case in TestArea {area_id!r}",
                     "unknown-case",
                 ))
@@ -488,7 +617,7 @@ def _selected_integration_cases(
         selection.test_areas is None or "integration/all" in selection.test_areas
         for selection in test_scope.selections
     ):
-        for suite_name in config.integration_suites:
+        for suite_name in config.test_config.integration:
             if suite_name not in available_suites:
                 issues.append(_issue(
                     f"test_scope.integration.{suite_name}",
@@ -509,19 +638,22 @@ def _integration_job(
     """Build one integration Job or record why it cannot be built."""
     target = selection.image.target
     try:
-        runner = config.get_runner(target, case.ranks)
-    except CiConfigError as exc:
+        runner = _runner(config, target, case.ranks)
+    except PlanError as exc:
         issues.extend(exc.issues)
         return None
     try:
-        job_timeout = suite.job_timeout_minutes_for(case.device, case.case_id)
-        step_timeout = suite.step_timeout_minutes_for(case.device, case.case_id)
+        job_timeout = suite.timeout(case.device, case.case_id)
     except KeyError:
         issues.append(_issue(
-            f"test_areas.integration_tests.suites.{case.suite}.defaults.{case.device}",
+            f"test_config.integration.{case.suite}"
+            f".job_timeout_minutes.{case.device}",
             "missing integration timeout for selected device",
             "missing-timeout",
         ))
+        return None
+    venv_name = _integration_venv(suite, case)
+    if venv_name is None:
         return None
     job_id = _claim_job_id(
         slugify(f"integration-{case.suite}-{case.case_id}"),
@@ -533,10 +665,10 @@ def _integration_job(
         timeout_minutes=job_timeout,
         runtime=_runtime(
             config, case.device, target, case.ranks,
-            selection.image, suite.framework_venvs[case.framework], runner,
+            selection.image, venv_name, runner,
         ),
         tasks=(TestTask(
-            id=f"{job_id}/run", timeout_minutes=step_timeout,
+            id=f"{job_id}/run",
             spec=IntegrationSpec(
                 suite=case.suite, case_id=case.case_id,
                 framework=case.framework,
@@ -565,7 +697,7 @@ def _integration_jobs(
     )
     for selection, case in selected_cases:
         target = selection.image.target
-        if case.device != config.get_device(target):
+        if case.device != _device(config, target):
             continue
         key = (case.suite, case.case_id, target, selection.image.image_id)
         if key in seen:
@@ -666,14 +798,11 @@ def build_plan(
     if options.change_mode not in CHANGE_MODES:
         raise ValueError(f"unknown change mode {options.change_mode!r}")
 
-    try:
-        test_profile = config.test_profile(options.ci_type)
-    except CiConfigError as exc:
-        raise PlanError(exc.issues) from exc
+    test_profile = _profile(config, options.ci_type)
 
     if options.change_mode != "code":
         return build_execution_plan(
-            ci_type=test_profile.ci_type,
+            ci_type=options.ci_type,
             change_mode=options.change_mode,
             git_source=options.git_source,
             jobs=(),

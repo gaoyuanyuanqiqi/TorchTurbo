@@ -209,7 +209,7 @@ def test_execute_records_timeout(tmp_path: Path, monkeypatch, pr_plan) -> None:
     assert result.failure is None
     assert result.tasks[0].exit_code == 124
     assert result.tasks[0].failure is not None
-    assert result.tasks[0].failure.code == "task-timeout"
+    assert result.tasks[0].failure.code == "job-timeout"
 
 
 def test_environment_failure_still_writes_result(tmp_path: Path, monkeypatch, pr_plan) -> None:

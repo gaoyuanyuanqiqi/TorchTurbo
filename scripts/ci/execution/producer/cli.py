@@ -9,14 +9,14 @@ import sys
 from pathlib import Path
 from typing import Iterable
 
-from ...contracts.base import Diagnostic, GitSource
+from ...contracts.base import PROFILE_NAMES, Diagnostic, GitSource
 from ...contracts.planner_contract import CHANGE_MODES
 from ...image.build_image import resolve_image
 from ...image.image_config import ImageError
 from ...image.registry import RegistryError
 from ...tools.cli import append_github_output, common_parser, repository_path, write_json_output
 from ...tools.json_io import canonical_json
-from .config import PROFILE_NAMES, CiConfigError, bind_image_refs, load_config
+from .config import CiConfigError, bind_image_refs, load_config
 from .facts import FactsError, load_facts
 from .matrix import github_outputs
 from .planner import (

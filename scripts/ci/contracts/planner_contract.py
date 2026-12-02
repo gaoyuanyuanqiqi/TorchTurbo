@@ -60,7 +60,6 @@ class IntegrationSpec(Contract):
 @dataclass(frozen=True)
 class TestTask(Contract):
     id: str
-    timeout_minutes: int
     spec: PytestSpec | IntegrationSpec
 
 

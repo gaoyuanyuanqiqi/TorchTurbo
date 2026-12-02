@@ -22,13 +22,17 @@ from scripts.ci.execution.producer import cli as producer_cli
 from scripts.ci.execution.producer.config import (
     CiConfig,
     CiRunner,
+    CiOverride as ConfigTestOverride,
     ProfileSelection,
+    RunnerConfig,
+    ScopeConfig,
     bind_image_refs,
 )
 from scripts.ci.execution.producer.facts import TestFacts
 from scripts.ci.execution.producer.planner import (
     PlanError,
     PlanOptions,
+    _profile,
     _required_container_images,
     _resolve_test_scope,
     _marker,
@@ -42,6 +46,21 @@ from scripts.ci.tools.json_io import write_json
 
 DIGEST = "sha256:" + "b" * 64
 REF = f"registry.example/team/image@{DIGEST}"
+
+
+def _test_selection(test_areas: tuple[str, ...]) -> ScopeConfig:
+    return ScopeConfig(
+        pytest=[
+            area.split("/", 1)[1]
+            for area in test_areas
+            if area.startswith("pytest/")
+        ],
+        integration=[
+            area.split("/", 1)[1]
+            for area in test_areas
+            if area.startswith("integration/")
+        ],
+    )
 
 
 def _build_plan(config, facts, source, ci_type="pull_request", **options):
@@ -167,6 +186,66 @@ def test_pull_request_profile(
         if job.kind == "integration":
             assert len(job.tasks) == 1
             assert isinstance(job.tasks[0].spec, IntegrationSpec)
+
+
+def test_pytest_file_override_extends_job_timeout(
+    config: CiConfig, facts: TestFacts, source, pr_plan: ExecutionPlan
+) -> None:
+    job = next(item for item in pr_plan.jobs if item.kind == "pytest")
+    spec = next(task.spec for task in job.tasks if isinstance(task.spec, PytestSpec))
+    path = spec.test_files[0]
+    override = config.test_config.pytest.overrides.get(
+        path, ConfigTestOverride()
+    )
+    pytest_suite = replace(
+        config.test_config.pytest,
+        overrides={
+            **config.test_config.pytest.overrides,
+            path: replace(
+                override,
+                job_timeout_minutes=job.timeout_minutes + 10,
+            ),
+        },
+    )
+    candidate = replace(
+        config,
+        test_config=replace(config.test_config, pytest=pytest_suite),
+    )
+
+    plan = _build_plan(candidate, facts, source)
+    planned_job = next(item for item in plan.jobs if item.id == job.id)
+    assert planned_job.timeout_minutes == job.timeout_minutes + 10
+
+
+def test_integration_case_override_selects_venv(
+    config: CiConfig, facts: TestFacts, source, pr_plan: ExecutionPlan
+) -> None:
+    job = next(item for item in pr_plan.jobs if item.kind == "integration")
+    spec = next(
+        task.spec for task in job.tasks if isinstance(task.spec, IntegrationSpec)
+    )
+    suite = config.test_config.integration[spec.suite]
+    integration = replace(
+        config.test_config,
+        integration={
+            **config.test_config.integration,
+            spec.suite: replace(
+                suite,
+                overrides={
+                    **suite.overrides,
+                    spec.case_id: ConfigTestOverride(venv="qwen4_exp"),
+                },
+            ),
+        },
+    )
+    candidate = replace(
+        config,
+        test_config=integration,
+    )
+
+    plan = _build_plan(candidate, facts, source)
+    planned_job = next(item for item in plan.jobs if item.id == job.id)
+    assert planned_job.runtime.venv.name == "qwen4_exp"
 
 
 def test_docs_only_profile_has_no_jobs(
@@ -340,7 +419,7 @@ def test_internal_scope_selects_images_and_targets(
     config: CiConfig, source
 ) -> None:
     options = PlanOptions(ci_type="pull_request", git_source=source)
-    profile = config.test_profile("pull_request")
+    profile = _profile(config, "pull_request")
     scope = _resolve_test_scope(config, profile, options)
     assert [selection.image.image_id for selection in scope.selections] == [
         "cpu-default",
@@ -377,7 +456,7 @@ def test_required_images_support_unbound_container_refs(
     bound = bind_image_refs(unbound, {"npu-a3-cann90": REF})
     scope = _resolve_test_scope(
         bound,
-        bound.test_profile("pull_request"),
+        _profile(bound, "pull_request"),
         options,
     )
     assert next(
@@ -421,20 +500,33 @@ def _add_target(
     runner: CiRunner,
     test_areas: tuple[str, ...],
 ) -> CiConfig:
-    pr = config.test_profile("pull_request")
-    profile = replace(
-        pr,
-        selections=(
-            *pr.selections,
-            ProfileSelection(image=image.image_id, test_areas=test_areas),
+    profile = [
+        *_profile(config, "pull_request"),
+        ProfileSelection(
+            image=image.image_id,
+            scope=_test_selection(test_areas),
         ),
+    ]
+    resources = replace(
+        config.resources,
+        devices={**config.resources.devices, device: [
+            *config.resources.devices.get(device, []),
+            target,
+        ]},
+        runners={
+            **config.resources.runners,
+            target: RunnerConfig(
+                capacities=[runner.rank_capacity],
+                label=runner.runner,
+                container_options=runner.container_options,
+            ),
+        },
     )
     return replace(
         config,
-        targets={**config.targets, target: device},
+        resources=resources,
         images={**config.images, image.image_id: image},
-        runners=(*config.runners, runner),
-        test_profiles={**config.test_profiles, pr.ci_type: profile},
+        test_profiles={**config.test_profiles, "pull_request": profile},
     )
 
 
@@ -465,19 +557,19 @@ def test_a5_extends_target_image_runner_and_profile(
             "integration/base_suite/qwen3_5_moe/sft_2npu",
         ),
     )
-    current = candidate.test_profile("pull_request")
+    current = _profile(candidate, "pull_request")
     candidate = replace(
         candidate,
         test_profiles={
             **candidate.test_profiles,
-            current.ci_type: replace(
-                current,
-                selections=(
-                    current.selections[0],
-                    replace(current.selections[1], test_areas=("pytest/core",)),
-                    current.selections[2],
+            "pull_request": [
+                current[0],
+                replace(
+                    current[1],
+                    scope=_test_selection(("pytest/core",)),
                 ),
-            ),
+                current[2],
+            ],
         },
     )
     plan = _build_plan(candidate, facts, source)
@@ -541,21 +633,18 @@ def test_image_filter_selects_only_the_profile_image(
         config,
         images={**config.images, candidate_image.image_id: candidate_image},
     )
-    pr_profile = config.test_profile("pull_request")
+    pr_profile = _profile(config, "pull_request")
     candidate = replace(
         candidate,
         test_profiles={
             **candidate.test_profiles,
-            pr_profile.ci_type: replace(
-                pr_profile,
-                selections=(
-                    *pr_profile.selections,
-                    ProfileSelection(
-                        image=candidate_image.image_id,
-                        test_areas=("pytest/core",),
-                    ),
+            "pull_request": [
+                *pr_profile,
+                ProfileSelection(
+                    image=candidate_image.image_id,
+                    scope=_test_selection(("pytest/core",)),
                 ),
-            ),
+            ],
         },
     )
 
@@ -603,20 +692,17 @@ def test_two_images_on_the_same_target_are_separate_jobs(
         kind="container",
         ref=REF,
     )
-    pr_profile = config.test_profile("pull_request")
-    profile = replace(
-        pr_profile,
-        selections=(
-            *pr_profile.selections,
-            ProfileSelection(
-                image=alternative.image_id, test_areas=("pytest/core",)
-            ),
+    profile = [
+        *_profile(config, "pull_request"),
+        ProfileSelection(
+            image=alternative.image_id,
+            scope=_test_selection(("pytest/core",)),
         ),
-    )
+    ]
     candidate = replace(
         config,
         images={**config.images, alternative.image_id: alternative},
-        test_profiles={**config.test_profiles, pr_profile.ci_type: profile},
+        test_profiles={**config.test_profiles, "pull_request": profile},
     )
 
     plan = _build_plan(candidate, facts, source)
@@ -634,18 +720,15 @@ def test_two_images_on_the_same_target_are_separate_jobs(
 def test_empty_test_areas_skips_the_selection(
     config: CiConfig, facts: TestFacts, source
 ) -> None:
-    profile = config.test_profile("pull_request")
+    profile = _profile(config, "pull_request")
     candidate = replace(
         config,
         test_profiles={
             **config.test_profiles,
-            profile.ci_type: replace(
-                profile,
-                selections=(
-                    profile.selections[0],
-                    replace(profile.selections[1], test_areas=()),
-                ),
-            ),
+            "pull_request": [
+                profile[0],
+                replace(profile[1], scope=_test_selection(())),
+            ],
         },
     )
 
@@ -654,7 +737,7 @@ def test_empty_test_areas_skips_the_selection(
     options = PlanOptions(ci_type="pull_request", git_source=source)
     scope = _resolve_test_scope(
         candidate,
-        candidate.test_profile("pull_request"),
+        _profile(candidate, "pull_request"),
         options,
     )
     assert [selection.image.image_id for selection in scope.selections] == [
@@ -686,17 +769,16 @@ def test_matrix_exposes_runner_fields(
 def test_explicit_unknown_integration_case_is_rejected(
     config: CiConfig, facts: TestFacts, source
 ) -> None:
-    profile = config.test_profile("pull_request")
-    broken_profile = replace(
-        profile,
-        selections=(
-            replace(
-                profile.selections[0],
-                test_areas=("integration/base_suite/missing/case",),
-            ),
-            *profile.selections[1:],
+    profile = _profile(config, "pull_request")
+    broken_profile = [
+        replace(
+            profile[0],
+            scope=_test_selection((
+                "integration/base_suite/missing/case",
+            )),
         ),
-    )
+        *profile[1:],
+    ]
     broken = replace(
         config,
         test_profiles={**config.test_profiles, "pull_request": broken_profile},
@@ -803,14 +885,14 @@ def test_tampered_change_mode_is_rejected(
 
 
 def test_cli_uses_override_and_writes_matrix(
-    tmp_path: Path, config: CiConfig, monkeypatch
+    tmp_path: Path, config: CiConfig, repo_root: Path, monkeypatch
 ) -> None:
     output = tmp_path / "plan.json"
     matrix = tmp_path / "matrix.txt"
     monkeypatch.setenv("GITHUB_OUTPUT", str(matrix))
     assert main([
         "plan",
-        "--root", str(config.root),
+        "--root", str(repo_root),
         "--ci-type", "pull_request",
         "--image-filter", "npu-a3-cann90",
         "--image-ref", f"npu-a3-cann90={REF}",

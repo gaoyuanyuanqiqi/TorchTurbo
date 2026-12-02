@@ -9,9 +9,9 @@ from typing import Any, Mapping
 
 import yaml
 
+from ..contracts.base import CI_CONFIG_PATH
 from ..tools.changed_files import is_dockerfile_path, normalize_repo_path
 
-CI_CONFIG_PATH = Path("scripts/ci/config/ci.yml")
 _IMAGE_TAG_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 _CONTAINER_IMAGE_KEYS = {"kind", "ref", "build", "publish"}
 _HOST_IMAGE_KEYS = {"kind", "ref"}

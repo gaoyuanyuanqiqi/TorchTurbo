@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -10,17 +11,83 @@ from scripts.ci.execution.producer.config import (
     CiConfigError,
     CiRunner,
     ProfileSelection,
-    _load_test_profiles,
-    area_selected,
+    RunnerConfig,
+    ScopeConfig,
+    _validate,
+    _load_document,
     bind_image_refs,
 )
 from scripts.ci.execution.producer.facts import TestFacts
+from scripts.ci.execution.producer.planner import (
+    PlanError,
+    _device,
+    _profile,
+    _resolve_pytest_venv,
+    _runner,
+    is_test_area_selected,
+)
 from scripts.ci.image.image_config import RuntimeImage
 
 DIGEST_REF = "registry.example/team/image@sha256:" + "a" * 64
+MINIMAL_CONFIG = """
+resources:
+  devices: {cpu: [cpu]}
+  python: "3.11"
+  images: {}
+  runners: {}
+  venvs: {}
+test_config:
+  pytest:
+    job_timeout_minutes: {cpu: 1}
+  integration:
+    base_suite:
+      job_timeout_minutes: {cpu: 1}
+test_profiles:
+  pull_request:
+    - image: cpu-default
+      scope: {pytest: [], integration: []}
+  nightly:
+    - image: cpu-default
+      scope: {pytest: [], integration: []}
+"""
+
+
+def _profile_issues(config: CiConfig, root: Path, profiles):
+    issues = []
+    _validate(
+        replace(config, test_profiles=profiles),
+        root,
+        config.images,
+        True,
+        issues,
+    )
+    return issues
+
+
+def test_structured_schema_rejects_unknown_fields(tmp_path: Path) -> None:
+    path = tmp_path / "ci.yml"
+    path.write_text(
+        f"{MINIMAL_CONFIG}\nunexpected: true\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CiConfigError, match="unexpected"):
+        _load_document(path)
+
+
+def test_structured_schema_rejects_invalid_field_types(tmp_path: Path) -> None:
+    path = tmp_path / "ci.yml"
+    path.write_text(
+        MINIMAL_CONFIG.replace("{cpu: [cpu]}", "{cpu: cpu}"),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CiConfigError, match="incompatible"):
+        _load_document(path)
 
 
 def test_config_resources(config: CiConfig) -> None:
+    assert config.resources.python == "3.11"
     assert config.targets["cpu"] == "cpu"
     assert config.targets["npu-a3"] == "npu"
     assert set(config.images) == {"cpu-default", "npu-a3-cann90"}
@@ -37,86 +104,78 @@ def test_config_resources(config: CiConfig) -> None:
         "swift",
         "qwen4_exp_swift",
     }
-    assert config.pytest_areas.job_timeout_minutes == {
+    assert config.test_config.pytest.job_timeout_minutes == {
         "cpu": 40, "npu": 90, "gpu": 90,
     }
-    assert config.pytest_areas.step_timeout_minutes == {
-        "cpu": 40, "npu": 90, "gpu": 90,
-    }
-    suite = config.integration_suites["base_suite"]
+    suite = config.test_config.integration["base_suite"]
     assert suite.job_timeout_minutes == {"cpu": 40, "npu": 60, "gpu": 60}
-    assert suite.step_timeout_minutes == {"cpu": 40, "npu": 60, "gpu": 60}
     override = suite.overrides["bailing_v3/sft_16npu"]
     assert override.job_timeout_minutes is not None
-    assert suite.job_timeout_minutes_for(
+    assert suite.timeout(
         "npu", "bailing_v3/sft_16npu"
     ) == override.job_timeout_minutes
-    assert suite.job_timeout_minutes_for("npu", "qwen3_5_moe/sft_2npu") == 60
+    assert suite.timeout("npu", "qwen3_5_moe/sft_2npu") == 60
 
 
 def test_runner_selection_uses_the_smallest_enough_capacity(config: CiConfig) -> None:
-    assert config.get_runner("npu-a3", 1).name == "npu-a3/2"
-    assert config.get_runner("npu-a3", 2).name == "npu-a3/2"
-    assert config.get_runner("npu-a3", 3).name == "npu-a3/4"
-    assert config.get_runner("npu-a3", 5).name == "npu-a3/6"
-    assert config.get_runner("npu-a3", 7).name == "npu-a3/8"
-    assert config.get_runner("npu-a3", 9).name == "npu-a3/16"
-    assert config.get_runner("cpu", 8).name == "cpu/8"
-    with pytest.raises(CiConfigError, match="no runner"):
-        config.get_runner("cpu", 9)
+    assert _runner(config, "npu-a3", 1).name == "npu-a3/2"
+    assert _runner(config, "npu-a3", 2).name == "npu-a3/2"
+    assert _runner(config, "npu-a3", 3).name == "npu-a3/4"
+    assert _runner(config, "npu-a3", 5).name == "npu-a3/6"
+    assert _runner(config, "npu-a3", 7).name == "npu-a3/8"
+    assert _runner(config, "npu-a3", 9).name == "npu-a3/16"
+    assert _runner(config, "cpu", 8).name == "cpu/8"
+    with pytest.raises(PlanError, match="no runner"):
+        _runner(config, "cpu", 9)
 
 
 def test_profile_selects_test_areas_and_images(config: CiConfig) -> None:
-    pr = config.test_profile("pull_request")
-    assert pr.selections == (
+    pr = _profile(config, "pull_request")
+    assert pr == [
         ProfileSelection(
             image="cpu-default",
-            test_areas=(
-                "pytest/core",
-                "pytest/adapter",
-                "integration/base_suite/qwen3_5_moe/sft_2cpu",
+            scope=ScopeConfig(
+                pytest=["core", "adapter"],
+                integration=["base_suite/qwen3_5_moe/sft_2cpu"],
             ),
         ),
         ProfileSelection(
             image="npu-a3-cann90",
-            test_areas=(
-                "pytest/core",
-                "integration/base_suite/qwen3_5_moe/sft_2npu",
+            scope=ScopeConfig(
+                pytest=["core"],
+                integration=["base_suite/qwen3_5_moe/sft_2npu"],
             ),
         ),
-    )
+    ]
 
-    nightly = config.test_profile("nightly")
-    assert nightly.selections[0].test_areas == ("pytest/all", "integration/all")
-    assert nightly.selections[1].image == "npu-a3-cann90"
+    nightly = _profile(config, "nightly")
+    assert nightly[0].test_areas == ("pytest/all", "integration/all")
+    assert nightly[1].image == "npu-a3-cann90"
 
 
-def test_profile_cross_references_are_checked(config: CiConfig) -> None:
-    issues = []
-    _load_test_profiles(
+def test_profile_cross_references_are_checked(
+    config: CiConfig, repo_root: Path
+) -> None:
+    issues = _profile_issues(
+        config,
+        repo_root,
         {
             "pull_request": [
-                {
-                    "image": "cpu-default",
-                    "test_areas": {"unit_tests": ["all"], "integration_tests": ["all"]},
-                },
-                {
-                    "image": "missing",
-                    "test_areas": {"unit_tests": ["all"], "integration_tests": ["all"]},
-                },
-                {
-                    "image": "cpu-default",
-                    "test_areas": {"unit_tests": ["all"], "integration_tests": ["all"]},
-                },
+                ProfileSelection(image="cpu-default", scope=ScopeConfig(
+                    pytest=["all"], integration=["all"]
+                )),
+                ProfileSelection(image="missing", scope=ScopeConfig(
+                    pytest=["all"], integration=["all"]
+                )),
+                ProfileSelection(image="cpu-default", scope=ScopeConfig(
+                    pytest=["all"], integration=["all"]
+                )),
             ],
-            "nightly": [{
-                "image": "cpu-default",
-                "test_areas": {"unit_tests": ["all"], "integration_tests": ["all"]},
-            }],
+            "nightly": [ProfileSelection(
+                image="cpu-default",
+                scope=ScopeConfig(pytest=["all"], integration=["all"]),
+            )],
         },
-        config.images,
-        {"base_suite"},
-        issues,
     )
 
     messages = [issue.message for issue in issues]
@@ -124,28 +183,25 @@ def test_profile_cross_references_are_checked(config: CiConfig) -> None:
     assert "duplicate image selection" in messages
 
 
-def test_profile_test_areas_are_validated(config: CiConfig) -> None:
-    issues = []
-    _load_test_profiles(
+def test_profile_test_areas_are_validated(
+    config: CiConfig, repo_root: Path
+) -> None:
+    issues = _profile_issues(
+        config,
+        repo_root,
         {
-            "pull_request": [{
-                "image": "cpu-default",
-                "test_areas": {
-                    "unit_tests": ["core", "missing"],
-                    "integration_tests": ["missing_suite/case"],
-                },
-            }],
-            "nightly": [{
-                "image": "cpu-default",
-                "test_areas": {
-                    "unit_tests": [],
-                    "integration_tests": [],
-                },
-            }],
+            "pull_request": [ProfileSelection(
+                image="cpu-default",
+                scope=ScopeConfig(
+                    pytest=["core", "missing"],
+                    integration=["missing_suite/case"],
+                ),
+            )],
+            "nightly": [ProfileSelection(
+                image="cpu-default",
+                scope=ScopeConfig(pytest=[], integration=[]),
+            )],
         },
-        config.images,
-        set(config.integration_suites),
-        issues,
     )
 
     messages = [issue.message for issue in issues]
@@ -154,47 +210,47 @@ def test_profile_test_areas_are_validated(config: CiConfig) -> None:
     assert "must be explicit: use [all] or []" not in messages
 
 
-def test_empty_test_areas_disables_selection(config: CiConfig) -> None:
-    issues = []
-    profiles = _load_test_profiles(
-        {
-            "pull_request": [{
-                "image": "cpu-default",
-                "test_areas": {"unit_tests": [], "integration_tests": []},
-            }],
-            "nightly": [{
-                "image": "cpu-default",
-                "test_areas": {"unit_tests": ["all"], "integration_tests": ["all"]},
-            }],
-        },
-        config.images,
-        set(config.integration_suites),
-        issues,
-    )
+def test_empty_test_areas_disables_selection(
+    config: CiConfig, repo_root: Path
+) -> None:
+    profiles = {
+        "pull_request": [ProfileSelection(
+            image="cpu-default",
+            scope=ScopeConfig(pytest=[], integration=[]),
+        )],
+        "nightly": [ProfileSelection(
+            image="cpu-default",
+            scope=ScopeConfig(pytest=["all"], integration=["all"]),
+        )],
+    }
+    issues = _profile_issues(config, repo_root, profiles)
 
     assert not issues
-    assert profiles["pull_request"].selections[0].test_areas == ()
-    assert profiles["nightly"].selections[0].test_areas == (
+    assert profiles["pull_request"][0].test_areas == ()
+    assert profiles["nightly"][0].test_areas == (
         "pytest/all", "integration/all"
     )
 
 
-def test_test_areas_must_be_explicit(config: CiConfig) -> None:
-    issues = []
-    _load_test_profiles(
+def test_test_areas_must_be_explicit(
+    config: CiConfig, repo_root: Path
+) -> None:
+    issues = _profile_issues(
+        config,
+        repo_root,
         {
-            "pull_request": [{"image": "cpu-default"}],
-            "nightly": [{
-                "image": "cpu-default",
-                "test_areas": {
-                    "unit_tests": ["all", "core"],
-                    "integration_tests": ["all"],
-                },
-            }],
+            "pull_request": [ProfileSelection(
+                image="cpu-default",
+                scope=ScopeConfig(),
+            )],
+            "nightly": [ProfileSelection(
+                image="cpu-default",
+                scope=ScopeConfig(
+                    pytest=["all", "core"],
+                    integration=["all"],
+                ),
+            )],
         },
-        config.images,
-        set(config.integration_suites),
-        issues,
     )
 
     messages = [issue.message for issue in issues]
@@ -203,8 +259,8 @@ def test_test_areas_must_be_explicit(config: CiConfig) -> None:
 
 
 def test_unknown_target_fails_closed(config: CiConfig) -> None:
-    with pytest.raises(CiConfigError, match="unknown target"):
-        config.get_device("npu-a5")
+    with pytest.raises(PlanError, match="unknown target"):
+        _device(config, "npu-a5")
 
 
 def test_a5_extends_by_target_image_runner_and_profile(config: CiConfig) -> None:
@@ -221,30 +277,37 @@ def test_a5_extends_by_target_image_runner_and_profile(config: CiConfig) -> None
         rank_capacity=2,
         runner="linux-aarch64-a5-800i-2",
     )
-    pr = config.test_profile("pull_request")
-    profile = replace(
-        pr,
-        selections=(
-            *pr.selections,
-            ProfileSelection(
-                image=image.image_id,
-                test_areas=(
-                    "pytest/core",
-                    "integration/base_suite/qwen3_5_moe/sft_2npu",
-                ),
+    pr = _profile(config, "pull_request")
+    profile = [
+        *pr,
+        ProfileSelection(
+            image=image.image_id,
+            scope=ScopeConfig(
+                pytest=["core"],
+                integration=["base_suite/qwen3_5_moe/sft_2npu"],
             ),
         ),
+    ]
+    resources = replace(
+        config.resources,
+        devices={**config.resources.devices, device: [
+            *config.resources.devices[device],
+            target,
+        ]},
+        runners={
+            **config.resources.runners,
+            target: RunnerConfig(capacities=[2], label=runner.runner),
+        },
     )
     candidate = replace(
         config,
-        targets={**config.targets, target: device},
+        resources=resources,
         images={**config.images, image.image_id: image},
-        runners=(*config.runners, runner),
-        test_profiles={**config.test_profiles, pr.ci_type: profile},
+        test_profiles={**config.test_profiles, "pull_request": profile},
     )
 
-    assert candidate.test_profile("pull_request").selections[-1].image == "npu-a5-cann90"
-    assert candidate.get_runner("npu-a5", 2) == runner
+    assert _profile(candidate, "pull_request")[-1].image == "npu-a5-cann90"
+    assert _runner(candidate, "npu-a5", 2) == runner
 
 
 def test_venv_inheritance_is_explicit(config: CiConfig) -> None:
@@ -255,33 +318,39 @@ def test_venv_inheritance_is_explicit(config: CiConfig) -> None:
 
 
 def test_area_selection_semantics(config: CiConfig) -> None:
-    pr = config.test_profile("pull_request")
-    nightly = config.test_profile("nightly")
-    assert area_selected(pr.selections[0].test_areas, "pytest/adapter")
-    assert not area_selected(pr.selections[1].test_areas, "pytest/adapter")
-    assert area_selected(nightly.selections[0].test_areas, "pytest/model")
-    assert not area_selected(nightly.selections[1].test_areas, "pytest/adapter")
-    assert area_selected(
-        nightly.selections[1].test_areas,
+    pr = _profile(config, "pull_request")
+    nightly = _profile(config, "nightly")
+    assert is_test_area_selected(pr[0].test_areas, "pytest/adapter")
+    assert not is_test_area_selected(pr[1].test_areas, "pytest/adapter")
+    assert is_test_area_selected(nightly[0].test_areas, "pytest/model")
+    assert not is_test_area_selected(
+        nightly[1].test_areas,
+        "pytest/adapter",
+    )
+    assert is_test_area_selected(
+        nightly[1].test_areas,
         "integration/base_suite/bailing_v3/sft_16npu",
     )
-    assert not area_selected((), "pytest/core")
+    assert not is_test_area_selected((), "pytest/core")
 
 
 def test_pytest_venv_resolution(config: CiConfig) -> None:
-    venv, issues = config.resolve_pytest_venv(
+    venv, issues = _resolve_pytest_venv(
+        config.test_config.pytest,
         "tests/unit_tests/models/qwen4_exp/test_model.py",
         ("qwen4_exp",),
         (),
     )
     assert (venv, issues) == ("qwen4_exp", [])
-    venv, issues = config.resolve_pytest_venv(
+    venv, issues = _resolve_pytest_venv(
+        config.test_config.pytest,
         "tests/unit_tests/models/qwen4_exp/test_swift.py",
         ("qwen4_exp",),
         ("swift",),
     )
     assert (venv, issues) == ("qwen4_exp_swift", [])
-    venv, issues = config.resolve_pytest_venv(
+    venv, issues = _resolve_pytest_venv(
+        config.test_config.pytest,
         "tests/unit_tests/models/bailing_moe_v3_vl/test_lf_image_parity.py",
         ("bailing_moe_v3_vl",),
         ("lf",),
@@ -290,8 +359,8 @@ def test_pytest_venv_resolution(config: CiConfig) -> None:
 
 
 def test_unknown_profile_is_rejected(config: CiConfig) -> None:
-    with pytest.raises(CiConfigError, match="unknown test profile"):
-        config.test_profile("missing")
+    with pytest.raises(PlanError, match="unknown test profile"):
+        _profile(config, "missing")
 
 
 def test_image_overrides_must_reference_defined_digest_pinned_images(config: CiConfig) -> None:
@@ -323,8 +392,11 @@ def test_model_venv_distribution(config: CiConfig, facts: TestFacts) -> None:
     for fact in facts.pytest:
         if fact.suite != "model":
             continue
-        venv, issues = config.resolve_pytest_venv(
-            fact.path, fact.model_families, fact.frameworks
+        venv, issues = _resolve_pytest_venv(
+            config.test_config.pytest,
+            fact.path,
+            fact.model_families,
+            fact.frameworks,
         )
         assert not issues
         distribution[venv] += 1

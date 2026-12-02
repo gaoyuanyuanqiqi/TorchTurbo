@@ -3,6 +3,8 @@ resources:
     cpu: [cpu]
     npu: [npu-a3]
 
+  python: "3.11"
+
   images:
     cpu:
       default:
@@ -31,28 +33,21 @@ resources:
 
   venvs:
     default:
-      python: "3.11"
       requirements: [scripts/ci/config/envs/default.txt]
     qwen4_exp:
-      python: "3.11"
       requirements: [scripts/ci/config/envs/qwen4_exp.txt]
     lf:
-      python: "3.11"
       requirements: [scripts/ci/config/envs/lf.txt]
     swift:
-      python: "3.11"
       requirements: [scripts/ci/config/envs/swift.txt]
       overrides: ["datasets==5.0.1"]
     qwen4_exp_swift:
-      python: "3.11"
       requirements: [scripts/ci/config/envs/swift.txt]
       overrides: ["datasets==5.0.1"]
 
-test_areas:
-  unit_tests:
-    defaults:
-      job_timeout_minutes: {cpu: 40, npu: 90, gpu: 90}
-      step_timeout_minutes: {cpu: 40, npu: 90, gpu: 90}
+test_config:
+  pytest:
+    job_timeout_minutes: {cpu: 40, npu: 90, gpu: 90}
     model_venvs:
       qwen4_exp: qwen4_exp
     framework_venvs:
@@ -70,39 +65,36 @@ test_areas:
       tests/unit_tests/models/bailing_moe_v3_vl/test_swift_integration.py:
         venv: swift
 
-  integration_tests:
-    suites:
-      base_suite:
-        defaults:
-          job_timeout_minutes: {cpu: 40, npu: 60, gpu: 60}
-          step_timeout_minutes: {cpu: 40, npu: 60, gpu: 60}
-        framework_venvs:
-          swift: swift
-          llamafactory: lf
-        overrides:
-          bailing_v3/sft_16npu:
-            job_timeout_minutes: 90
+  integration:
+    base_suite:
+      job_timeout_minutes: {cpu: 40, npu: 60, gpu: 60}
+      framework_venvs:
+        swift: swift
+        llamafactory: lf
+      overrides:
+        bailing_v3/sft_16npu:
+          job_timeout_minutes: 90
 
 test_profiles:
   pull_request:
     - image: cpu-default
-      test_areas:
-        unit_tests: [core, adapter]
-        integration_tests: [base_suite/qwen3_5_moe/sft_2cpu]
+      scope:
+        pytest: [core, adapter]
+        integration: [base_suite/qwen3_5_moe/sft_2cpu]
     - image: npu-a3-cann90
-      test_areas:
-        unit_tests: [core]
-        integration_tests: [base_suite/qwen3_5_moe/sft_2npu]
+      scope:
+        pytest: [core]
+        integration: [base_suite/qwen3_5_moe/sft_2npu]
 
   nightly:
     - image: cpu-default
-      test_areas:
-        unit_tests: [all]
-        integration_tests: [all]
+      scope:
+        pytest: [all]
+        integration: [all]
     - image: npu-a3-cann90
-      test_areas:
-        unit_tests: [core, model]
-        integration_tests: [
+      scope:
+        pytest: [core, model]
+        integration: [
           base_suite/qwen3_5_moe/sft_2npu,
           base_suite/bailing_v3/sft_16npu,
         ]

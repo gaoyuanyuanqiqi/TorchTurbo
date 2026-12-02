@@ -216,18 +216,13 @@ def _task_command(
 
 def _task_failure(
     job: Job,
-    task: TestTask,
     *,
     exit_code: int,
     timed_out: bool,
-    deadline: float,
 ) -> Failure:
-    if timed_out and time.monotonic() >= deadline:
+    if timed_out:
         return _job_timeout_failure(job)
-    code = "task-timeout" if timed_out else "task-failed"
-    message = (f"task timed out after {task.timeout_minutes} minutes"
-               if timed_out else f"task exited with code {exit_code}")
-    return Failure(code=code, message=message)
+    return Failure(code="task-failed", message=f"task exited with code {exit_code}")
 
 
 def _execute_tasks(
@@ -243,7 +238,7 @@ def _execute_tasks(
     results: list[TaskResult] = []
     junit_paths: list[Path] = []
     for index, task in enumerate(job.tasks):
-        limit, _ = timeout_budget(deadline, task.timeout_minutes * 60)
+        limit = max(0, int(deadline - time.monotonic()))
         if limit == 0:
             results.append(_task_result(
                 task, "failed", 124, failure=_job_timeout_failure(job)
@@ -270,10 +265,8 @@ def _execute_tasks(
                 task_status = "failed"
                 task_failure = _task_failure(
                     job,
-                    task,
                     exit_code=exit_code,
                     timed_out=timed_out,
-                    deadline=deadline,
                 )
         except KeyboardInterrupt:
             task_status, exit_code = "cancelled", 130
