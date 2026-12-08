@@ -45,8 +45,9 @@ def select_images(
                        if is_dockerfile_path(path) and path not in by_dockerfile)
     if unmatched:
         raise ImageSelectionError(
-            "changed Dockerfiles are not mapped to resources.images.*.build.dockerfile "
-            "in scripts/ci/config/ci.yml: "
+            "changed Dockerfiles are not mapped to "
+            "platforms.*.images.*.build.dockerfile "
+            "in scripts/ci/config/ci_config.yml: "
             + ", ".join(unmatched)
         )
     selected = {by_dockerfile[path].image_id: by_dockerfile[path]

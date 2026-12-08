@@ -356,15 +356,15 @@ def test_image_promote_selects_affected_images_and_fans_out(repo_root: Path) -> 
 
 def test_ci_yaml_uses_one_environment_inline_model(repo_root: Path) -> None:
     document = yaml.safe_load(
-        (repo_root / "scripts/ci/config/ci.yml").read_text(encoding="utf-8")
+        (repo_root / "scripts/ci/config/ci_config.yml").read_text(encoding="utf-8")
     )
 
     assert "schema_version" not in document
-    assert list(document["test_profiles"]) == ["pull_request", "nightly"]
+    assert list(document["profiles"]) == ["pull_request", "nightly"]
     assert "environments" not in document
-    assert "lanes" not in document["resources"]
-    assert "image_pr" not in document["test_profiles"]
-    assert document["resources"]["images"]["npu-a3"]["cann90"]["build"] == {
+    assert "lanes" not in document["platforms"]
+    assert "image_pr" not in document["profiles"]
+    assert document["platforms"]["npu-a3"]["images"]["cann90"]["build"] == {
         "dockerfile": "docker/npu/Dockerfile_aarch64",
         "platform": "linux/arm64",
         "revision": 1,
@@ -372,7 +372,7 @@ def test_ci_yaml_uses_one_environment_inline_model(repo_root: Path) -> None:
     }
     assert {
         selection["image"]
-        for selection in document["test_profiles"]["pull_request"]
+        for selection in document["profiles"]["pull_request"]
     } == {"cpu-default", "npu-a3-cann90"}
 
 

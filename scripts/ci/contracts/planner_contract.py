@@ -43,7 +43,7 @@ class Runtime(Contract):
 
 @dataclass(frozen=True)
 class PytestSpec(Contract):
-    suite: str
+    directory: str
     test_files: tuple[str, ...]
     device_marker: str
 

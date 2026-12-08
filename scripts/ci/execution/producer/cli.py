@@ -112,7 +112,7 @@ def _plan(args: argparse.Namespace, source: GitSource) -> int:
             except (ImageError, RegistryError) as exc:
                 raise PlanError([Diagnostic(
                     code="image-resolution",
-                    location=f"resources.images.{image_id}.ref",
+                    location=f"runtime_images.{image_id}.ref",
                     message=str(exc),
                 )]) from exc
     config = bind_image_refs(config, image_refs)

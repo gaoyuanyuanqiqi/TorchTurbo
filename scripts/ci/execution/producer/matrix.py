@@ -17,7 +17,9 @@ def matrix_outputs(
     """Build platform matrix entries without embedding full job payloads."""
     output = {f"{device}_jobs": [] for device in ("cpu", "npu", "gpu")}
     output["container_jobs"] = []
-    images_by_target = Counter(image.target for image in config.images.values())
+    images_by_target = Counter(
+        image.target for image in config.runtime_images.values()
+    )
     for job in plan.jobs:
         item = {
             "job_id": job.id,
@@ -30,7 +32,7 @@ def matrix_outputs(
             "timeout_minutes": job.timeout_minutes,
         }
         output[f"{job.runtime.device}_jobs"].append(item)
-        if job.runtime.device != "cpu":
+        if job.runtime.image.kind == "container":
             output["container_jobs"].append(item)
     return output
 
@@ -61,5 +63,6 @@ def _display_name(job: Job, images_by_target: Counter[str]) -> str:
         else f"-{job.runtime.image.image_id}"
     )
     return slugify(
-        f"pytest-{spec.suite}-{job.runtime.target}{image_suffix}-{job.runtime.venv.name}"
+        f"pytest-{spec.directory}-{job.runtime.target}"
+        f"{image_suffix}-{job.runtime.venv.name}"
     )

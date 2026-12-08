@@ -9,13 +9,13 @@ from scripts.ci.image.select_images import ImageSelectionError, select_images
 
 
 def _write_two_image_repo(root: Path) -> Path:
-    config = root / "scripts/ci/config/ci.yml"
+    config = root / "scripts/ci/config/ci_config.yml"
     config.parent.mkdir(parents=True)
     document = {
-        "resources": {
-            "devices": {"npu": ["npu-a3", "npu-a5"]},
-            "images": {
-                "npu-a3": {
+        "platforms": {
+            "npu-a3": {
+                "device": "npu",
+                "images": {
                     "cann90": {
                         "kind": "container",
                         "build": {
@@ -27,7 +27,10 @@ def _write_two_image_repo(root: Path) -> Path:
                         },
                     },
                 },
-                "npu-a5": {
+            },
+            "npu-a5": {
+                "device": "npu",
+                "images": {
                     "cann90": {
                         "kind": "container",
                         "build": {
@@ -73,7 +76,10 @@ def test_non_dockerfile_changes_select_no_images(tmp_path: Path) -> None:
     _write_two_image_repo(tmp_path)
     assert select_images(tmp_path, changed_files=["docs/ci.md"]) == []
     assert select_images(tmp_path, changed_files=["docker/npu/setup.sh"]) == []
-    assert select_images(tmp_path, changed_files=["scripts/ci/config/ci.yml"]) == []
+    assert select_images(
+        tmp_path,
+        changed_files=["scripts/ci/config/ci_config.yml"],
+    ) == []
 
 
 def test_named_images_can_select_all_or_explicit_ids(tmp_path: Path) -> None:
@@ -111,7 +117,7 @@ def test_multiple_changed_dockerfiles_produce_multiple_images(tmp_path: Path) ->
 def test_new_image_with_new_dockerfile_is_selected(tmp_path: Path) -> None:
     config = _write_two_image_repo(tmp_path)
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
-    document["resources"]["images"]["npu-a3"]["cann92"] = {
+    document["platforms"]["npu-a3"]["images"]["cann92"] = {
         "kind": "container",
         "build": {
             "dockerfile": "docker/npu-cann92/Dockerfile",
@@ -129,7 +135,7 @@ def test_new_image_with_new_dockerfile_is_selected(tmp_path: Path) -> None:
     selected = select_images(
         tmp_path,
         changed_files=[
-            "scripts/ci/config/ci.yml",
+            "scripts/ci/config/ci_config.yml",
             "docker/npu-cann92/Dockerfile",
         ],
     )

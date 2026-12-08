@@ -120,7 +120,7 @@ def test_incomplete_executor_result_is_infra_error(pr_plan) -> None:
     results = _results(pr_plan)
     index = next(
         i for i, job in enumerate(pr_plan.jobs)
-        if job.id == "pytest-core-npu-npu-a3-cann90-default"
+        if job.id == "pytest-npu-npu-a3-cann90-default"
     )
     results[index] = replace(
         results[index],
@@ -291,7 +291,7 @@ def _route_job(source_job, source_task, runtime, suffix: str):
 def test_same_pytest_file_on_distinct_targets_is_allowed(pr_plan) -> None:
     source_job = next(
         job for job in pr_plan.jobs
-        if job.id == "pytest-core-npu-npu-a3-cann90-default"
+        if job.id == "pytest-npu-npu-a3-cann90-default"
     )
     source_task = source_job.tasks[0]
     assert isinstance(source_task.spec, PytestSpec)
@@ -321,7 +321,7 @@ def test_same_pytest_file_on_distinct_targets_is_allowed(pr_plan) -> None:
 def test_same_pytest_file_on_distinct_images_is_allowed(pr_plan) -> None:
     source_job = next(
         job for job in pr_plan.jobs
-        if job.id == "pytest-core-npu-npu-a3-cann90-default"
+        if job.id == "pytest-npu-npu-a3-cann90-default"
     )
     source_task = source_job.tasks[0]
     assert isinstance(source_task.spec, PytestSpec)
@@ -346,7 +346,7 @@ def test_same_pytest_file_on_distinct_images_is_allowed(pr_plan) -> None:
 def test_same_pytest_file_on_same_image_route_fails(pr_plan) -> None:
     source_job = next(
         job for job in pr_plan.jobs
-        if job.id == "pytest-core-npu-npu-a3-cann90-default"
+        if job.id == "pytest-npu-npu-a3-cann90-default"
     )
     source_task = source_job.tasks[0]
     assert isinstance(source_task.spec, PytestSpec)

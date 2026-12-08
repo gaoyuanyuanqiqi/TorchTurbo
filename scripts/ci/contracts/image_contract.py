@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from .base import Contract, ContractError
 
 _SHA256_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
-_IMAGE_KINDS = frozenset({"host", "container"})
+IMAGE_KINDS = frozenset({"host", "container"})
 
 
 def _require_non_empty_text(value: object, field: str) -> None:
@@ -34,10 +34,10 @@ class ResolvedImage(Contract):
     def __post_init__(self) -> None:
         _require_non_empty_text(self.image_id, "image_id")
         _require_non_empty_text(self.target, "target")
-        _require_non_empty_text(self.ref, "ref")
-        if self.kind not in _IMAGE_KINDS:
+        if self.kind not in IMAGE_KINDS:
             raise ContractError(f"kind must be host or container: {self.kind!r}")
         if self.kind == "container":
+            _require_non_empty_text(self.ref, "ref")
             repository, separator, digest = self.ref.rpartition("@")
             if not separator or not repository:
                 raise ContractError(

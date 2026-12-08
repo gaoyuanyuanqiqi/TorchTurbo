@@ -18,7 +18,7 @@ from scripts.ci.execution.producer.config import (  # noqa: E402
     load_config,
 )
 from scripts.ci.execution.producer.facts import (  # noqa: E402
-    TestFacts,
+    CiFacts,
     load_facts,
 )
 from scripts.ci.execution.producer.planner import (  # noqa: E402
@@ -39,14 +39,14 @@ def config() -> CiConfig:
     unbound = load_config(ROOT)
     bindings = {
         name: f"test.invalid/{name}@sha256:{hashlib.sha256(name.encode()).hexdigest()}"
-        for name, image in unbound.images.items()
+        for name, image in unbound.runtime_images.items()
         if image.kind == "container"
     }
     return bind_image_refs(unbound, bindings)
 
 
 @pytest.fixture(scope="session")
-def facts() -> TestFacts:
+def facts() -> CiFacts:
     return load_facts(ROOT)
 
 
@@ -71,14 +71,14 @@ def nightly_profile(config: CiConfig) -> list[ProfileSelection]:
 
 
 @pytest.fixture(scope="session")
-def pr_plan(config: CiConfig, facts: TestFacts, source: GitSource):
+def pr_plan(config: CiConfig, facts: CiFacts, source: GitSource):
     return build_plan(
         config, facts, PlanOptions(ci_type="pull_request", git_source=source)
     )
 
 
 @pytest.fixture(scope="session")
-def nightly_plan(config: CiConfig, facts: TestFacts, source: GitSource):
+def nightly_plan(config: CiConfig, facts: CiFacts, source: GitSource):
     return build_plan(
         config, facts, PlanOptions(ci_type="nightly", git_source=source)
     )

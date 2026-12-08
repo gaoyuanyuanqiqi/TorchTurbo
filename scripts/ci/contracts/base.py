@@ -6,10 +6,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 23
-CI_CONFIG_PATH = Path("scripts/ci/config/ci.yml")
+SCHEMA_VERSION = 1
+CI_CONFIG_PATH = Path("scripts/ci/config/ci_config.yml")
 DEVICES = ("cpu", "npu", "gpu")
-SUITES = ("core", "model", "adapter")
 PROFILE_NAMES = ("pull_request", "nightly")
 
 

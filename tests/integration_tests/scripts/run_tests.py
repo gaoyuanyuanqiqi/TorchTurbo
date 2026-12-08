@@ -362,6 +362,7 @@ def case_manifest(spec: TestCaseSpec) -> dict[str, Any]:
     golden_path = spec.config_path.parent / f"golden_values_{spec.device}.json"
     manifest = {
         "case_id": spec.test_name,
+        "model_type": spec.test_name.partition("/")[0],
         "description": spec.test_descr,
         "framework": spec.framework,
         "device": spec.device,

@@ -20,19 +20,18 @@ from scripts.ci.image.select_images import select_images
 
 def _config() -> dict:
     return {
-        "resources": {
-            "devices": {
-                "cpu": ["cpu"],
-                "npu": ["npu-a3"],
-            },
-            "images": {
-                "cpu": {
+        "platforms": {
+            "cpu": {
+                "device": "cpu",
+                "images": {
                     "default": {
                         "kind": "host",
-                        "ref": "python:3.11",
                     },
                 },
-                "npu-a3": {
+            },
+            "npu-a3": {
+                "device": "npu",
+                "images": {
                     "cann90": {
                         "kind": "container",
                         "build": {
@@ -54,7 +53,7 @@ def _config() -> dict:
 
 
 def _write_repo(root: Path) -> Path:
-    config = root / "scripts/ci/config/ci.yml"
+    config = root / "scripts/ci/config/ci_config.yml"
     config.parent.mkdir(parents=True)
     config.write_text(
         yaml.safe_dump(_config(), sort_keys=False),
@@ -77,7 +76,7 @@ def test_runtime_images_expose_host_and_unresolved_container(tmp_path: Path) -> 
         image_id="cpu-default",
         target="cpu",
         kind="host",
-        ref="python:3.11",
+        ref="",
     )
     assert runtime["npu-a3-cann90"] == RuntimeImage(
         image_id="npu-a3-cann90",
@@ -94,7 +93,7 @@ def test_build_hash_tracks_only_dockerfile_platform_and_revision(tmp_path: Path)
     assert get_image_plan(tmp_path, "npu-a3-cann90").content_hash == first.content_hash
 
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
-    image = document["resources"]["images"]["npu-a3"]["cann90"]
+    image = document["platforms"]["npu-a3"]["images"]["cann90"]
     image["build"]["ci_build_args"]["PIP_INDEX_URL"] = "https://example.invalid"
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     assert get_image_plan(tmp_path, "npu-a3-cann90").content_hash == first.content_hash
@@ -133,7 +132,7 @@ def test_publish_alias_does_not_change_the_build_hash(tmp_path: Path) -> None:
     config = _write_repo(tmp_path)
     first = get_image_plan(tmp_path, "npu-a3-cann90")
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
-    document["resources"]["images"]["npu-a3"]["cann90"]["publish"]["ref"] = (
+    document["platforms"]["npu-a3"]["images"]["cann90"]["publish"]["ref"] = (
         "registry.example/team/image:cann9.0.0-a3-next"
     )
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
@@ -146,7 +145,7 @@ def test_publish_alias_does_not_change_the_build_hash(tmp_path: Path) -> None:
 def test_one_dockerfile_cannot_map_to_two_images(tmp_path: Path) -> None:
     config = _write_repo(tmp_path)
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
-    document["resources"]["images"]["npu-a3"]["cann92"] = {
+    document["platforms"]["npu-a3"]["images"]["cann92"] = {
         "kind": "container",
         "build": {
             "dockerfile": "docker/npu/Dockerfile_aarch64",
@@ -172,7 +171,7 @@ def test_load_image_rejects_unknown_id(tmp_path: Path) -> None:
 def test_dockerfile_must_stay_under_the_image_trigger_root(tmp_path: Path) -> None:
     config = _write_repo(tmp_path)
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
-    document["resources"]["images"]["npu-a3"]["cann90"]["build"]["dockerfile"] = (
+    document["platforms"]["npu-a3"]["images"]["cann90"]["build"]["dockerfile"] = (
         "scripts/Dockerfile_bad"
     )
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
@@ -184,7 +183,7 @@ def test_dockerfile_must_stay_under_the_image_trigger_root(tmp_path: Path) -> No
 def test_unknown_container_recipe_fields_are_rejected(tmp_path: Path) -> None:
     config = _write_repo(tmp_path)
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
-    document["resources"]["images"]["npu-a3"]["cann90"]["build"]["context"] = (
+    document["platforms"]["npu-a3"]["images"]["cann90"]["build"]["context"] = (
         "docker/npu"
     )
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")

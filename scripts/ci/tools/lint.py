@@ -430,7 +430,7 @@ def _check_planner_v2(
 
 
 def check_config() -> list[Problem]:
-    """Validate ci.yml and every test fact derived from the repository."""
+    """Validate ci_config.yml and every test fact derived from the repository."""
     from ..execution.producer.config import CiConfigError, load_config
     from ..execution.producer.facts import FactsError, load_facts
 

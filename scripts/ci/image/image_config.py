@@ -132,35 +132,22 @@ def _image_spec(
     )
 
 
-def _read_resources(root: Path) -> list[tuple[str, str, str, Any]]:
+def _read_platform_images(root: Path) -> list[tuple[str, str, str, Any]]:
     try:
         document = yaml.safe_load((root / CI_CONFIG_PATH).read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise ImageError(f"cannot read {CI_CONFIG_PATH}: {exc}") from exc
     config = _as_mapping(document, "ci")
-    resources = _as_mapping(config.get("resources"), "resources")
-    devices = _as_mapping(resources.get("devices"), "resources.devices")
-    targets: dict[str, str] = {}
-    for device, names in devices.items():
-        where = f"resources.devices.{device}"
-        if not isinstance(names, list):
-            raise ImageError(f"{where} must be a target list")
-        for name in names:
-            target = _as_text(name, where)
-            if target in targets:
-                raise ImageError(f"duplicate target {target!r}")
-            targets[target] = str(device)
-    images = _as_mapping(resources.get("images"), "resources.images")
+    platforms = _as_mapping(config.get("platforms"), "platforms")
     entries: list[tuple[str, str, str, Any]] = []
     seen: set[str] = set()
-    for target_key, variants in images.items():
-        target = _as_text(target_key, "resources.images target")
-        where = f"resources.images.{target}"
-        if target not in targets:
-            raise ImageError(f"{where} has unknown target {target!r}")
-        rows = _as_mapping(variants, where)
-        for variant_key, raw_image in rows.items():
-            variant = _as_text(variant_key, f"{where} version")
+    for target_key, raw_platform in platforms.items():
+        target = _as_text(target_key, "platforms target")
+        platform_path = f"platforms.{target}"
+        platform = _as_mapping(raw_platform, platform_path)
+        images = _as_mapping(platform.get("images"), f"{platform_path}.images")
+        for variant_key, raw_image in images.items():
+            variant = _as_text(variant_key, f"{platform_path}.images variant")
             image_id = f"{target}-{variant}"
             if image_id in seen:
                 raise ImageError(f"duplicate image ID {image_id!r}")
@@ -168,14 +155,14 @@ def _read_resources(root: Path) -> list[tuple[str, str, str, Any]]:
             entries.append((
                 image_id,
                 target,
-                f"{where}.{variant}",
+                f"{platform_path}.images.{variant}",
                 raw_image,
             ))
     return entries
 
 
 def _load_entries(root: Path) -> list[tuple[RuntimeImage, ImageSpec | None]]:
-    images = _read_resources(root)
+    images = _read_platform_images(root)
     entries: list[tuple[RuntimeImage, ImageSpec | None]] = []
     by_dockerfile: dict[str, str] = {}
     for image_id, target, where, raw_image in images:
@@ -184,7 +171,7 @@ def _load_entries(root: Path) -> list[tuple[RuntimeImage, ImageSpec | None]]:
             _reject_unknown_keys(image, _HOST_IMAGE_KEYS, where)
             entries.append((RuntimeImage(
                 image_id, target, "host",
-                _as_text(image.get("ref"), f"{where}.ref"),
+                str(image.get("ref") or ""),
             ), None))
             continue
         if image.get("kind") != "container":

@@ -1,7 +1,7 @@
 -r common.txt
 # Keep training dependency pins aligned with scripts/runs/deps/swift_deps.sh.
 # ms-swift 4.4.2 metadata excludes datasets 5.x; the training script installs
-# ms-swift first and datasets==5.0.1 afterwards. ci.yml preserves that order
+# ms-swift first and datasets==5.0.1 afterwards. ci_config.yml preserves that order
 # through a post-install override instead of resolving both pins together.
 transformers==5.9.0
 safetensors==0.7.0
