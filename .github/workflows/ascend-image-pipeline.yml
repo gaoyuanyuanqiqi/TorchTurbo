@@ -4,7 +4,7 @@ run-name: Image pipeline ${{ inputs.image_id }}
 # One logical image's candidate pipeline. The parent workflow expands this as a
 # matrix so different images run independently without global barriers.
 # Candidate tests consume the immutable image digest and intentionally do not
-# reuse the complete PR workflow: the image path already ran lint and owns only
+# reuse the complete PR workflow: the image path owns only
 # the build -> test-plan -> NPU -> gate lifecycle. Manual entry lives in
 # ascend-manual-image.yml.
 
@@ -81,7 +81,7 @@ jobs:
           python-version: '3.11'
 
       - name: install CI dependencies
-        run: python3 -m pip install --quiet --disable-pip-version-check -r scripts/ci/config/requirements-lint.txt
+        run: python3 -m pip install --quiet --disable-pip-version-check -r scripts/ci/config/requirements-ci.txt
 
       - name: log in to SWR
         uses: docker/login-action@v3

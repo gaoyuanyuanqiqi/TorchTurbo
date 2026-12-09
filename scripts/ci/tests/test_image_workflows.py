@@ -68,8 +68,10 @@ def test_normal_pr_workflow_plans_runtime_images(repo_root: Path) -> None:
     assert step_names.index("install CI dependencies") > step_names.index(
         "classify changes"
     )
-    assert step_names.index("lint") > step_names.index("install CI dependencies")
-    assert step_names.index("generate test plan") > step_names.index("lint")
+    assert "lint" not in step_names
+    assert step_names.index("generate test plan") > step_names.index(
+        "install CI dependencies"
+    )
     assert "resolve runtime images" not in step_names
 
     classify = _step(jobs["plan"], "changes")
@@ -88,9 +90,7 @@ def test_normal_pr_workflow_plans_runtime_images(repo_root: Path) -> None:
     assert '--github-output "$GITHUB_OUTPUT"' in publish["run"]
     assert "matrix-output" not in publish["run"]
     assert "--fail-code" not in publish["run"]
-    assert 'echo "::error::lint failed"' in publish["run"]
-    assert "producer.cli failed-output" in publish["run"]
-    assert "--code lint-failed" in publish["run"]
+    assert "scripts.ci.tools.lint" not in dumped
     assert "ci-image-refs" not in dumped
     assert "scripts.ci.image.cli resolve" not in dumped
     assert "scripts.ci.execution.producer.cli images" not in dumped

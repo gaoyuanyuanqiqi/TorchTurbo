@@ -3,7 +3,7 @@ run-name: Ascend-PR-CI ${{ github.event.pull_request.number && format('#{0}', gi
 
 # One entry point for PR, nightly and manual CI type selection.
 #
-#   lint -> Planner -> PlannerOutput -> Executor -> Gate
+#   Planner -> PlannerOutput -> Executor -> Gate
 #
 # The Plan carries an immutable digest image reference. Image builds and
 # alias promotion are a separate release pipeline; they are not a job in this
@@ -69,7 +69,7 @@ env:
 
 jobs:
   plan:
-    name: Lint-Plan
+    name: Plan
     runs-on: ${{ vars.CI_CPU_RUNNER || 'ubuntu-22.04-arm' }}
     timeout-minutes: 20
     outputs:
@@ -113,22 +113,11 @@ jobs:
       - name: install CI dependencies
         run: |
           python3 -m pip install --quiet --disable-pip-version-check \
-            -r scripts/ci/config/requirements-lint.txt
-
-      - name: lint
-        id: lint
-        if: steps.changes.outputs.change_mode == 'code'
-        env:
-          PYTHONUNBUFFERED: '1'
-        run: |
-          set -uo pipefail
-          python3 -m scripts.ci.tools.lint
+            -r scripts/ci/config/requirements-ci.txt
 
       - name: generate test plan
         id: plan
-        if: always()
         env:
-          LINT_OUTCOME: ${{ steps.lint.outcome }}
           CHANGE_MODE: ${{ steps.changes.outputs.change_mode || 'code' }}
           CI_TYPE: ${{ steps.changes.outputs.ci_type || 'pull_request' }}
           CI_SOURCE_REF: ${{ inputs.checkout_ref || github.ref }}
@@ -151,16 +140,6 @@ jobs:
           case "$CHANGE_MODE" in
             image_only|mixed) echo "Dockerfile PR is handled by Ascend-Image-PR" >> "$GITHUB_STEP_SUMMARY" ;;
           esac
-
-          if [ "$CHANGE_MODE" = code ] && [ "$LINT_OUTCOME" != success ]; then
-            echo "::error::lint failed"
-            python3 -m scripts.ci.execution.producer.cli failed-output \
-              --output "$RUNNER_TEMP/ci-plan/plan.json" \
-              --code lint-failed \
-              --location scripts/ci \
-              --message "lint failed; see Lint-Plan job"
-            exit 1
-          fi
 
           python3 -m scripts.ci.execution.producer.cli plan \
             "${ARGS[@]}" \

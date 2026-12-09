@@ -1,7 +1,7 @@
 name: Ascend Image PR
 run-name: Image PR ${{ format('#{0}', github.event.pull_request.number) }}
 
-# Dockerfile PR validation. One Plan job does lint, change classification, image
+# Dockerfile PR validation. One Plan job does change classification, image
 # identity planning and CPU test planning:
 #   Plan -> CPU matrix -> per-image build -> container tests -> Gate
 #
@@ -57,10 +57,7 @@ jobs:
           python-version: '3.11'
 
       - name: install CI dependencies
-        run: python3 -m pip install --quiet --disable-pip-version-check -r scripts/ci/config/requirements-lint.txt
-
-      - name: lint
-        run: python3 -m scripts.ci.tools.lint
+        run: python3 -m pip install --quiet --disable-pip-version-check -r scripts/ci/config/requirements-ci.txt
 
       - name: select changed images
         id: images

@@ -59,7 +59,7 @@ jobs:
           python-version: '3.11'
 
       - name: install CI dependencies
-        run: python3 -m pip install --quiet --disable-pip-version-check -r scripts/ci/config/requirements-lint.txt
+        run: python3 -m pip install --quiet --disable-pip-version-check -r scripts/ci/config/requirements-ci.txt
 
       - name: select affected images
         id: select
@@ -103,7 +103,7 @@ jobs:
           python-version: '3.11'
 
       - name: install CI dependencies
-        run: python3 -m pip install --quiet --disable-pip-version-check -r scripts/ci/config/requirements-lint.txt
+        run: python3 -m pip install --quiet --disable-pip-version-check -r scripts/ci/config/requirements-ci.txt
 
       - name: log in to SWR
         env:
