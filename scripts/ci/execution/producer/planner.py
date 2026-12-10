@@ -124,17 +124,6 @@ def slugify(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-") or "job"
 
 
-def is_test_area_selected(
-    test_areas: tuple[str, ...] | None,
-    area_id: str,
-) -> bool:
-    """Return whether a legacy comma-style selection contains an area."""
-    if test_areas is None:
-        return True
-    group = area_id.split("/", 1)[0]
-    return area_id in test_areas or f"{group}/all" in test_areas
-
-
 def _values(value: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(
         part for part in re.split(r"[,\s]+", value.strip()) if part
@@ -219,22 +208,6 @@ def _venv_spec(config: CiConfig, name: str) -> VenvSpec:
         overrides=tuple(venv.overrides),
         extends=None,
     )
-
-
-def _resolve_pytest_venv(
-    config: CiConfig,
-    path: str,
-    model_type: str | None,
-    framework: str | None,
-) -> tuple[str, list[Diagnostic]]:
-    """Resolve a pytest file's venv from its facts and config overrides."""
-    name = _resolve_venv_name(
-        config,
-        config.tests.pytest.overrides.get(path),
-        model_type,
-        framework,
-    )
-    return name, []
 
 
 def _integration_venv(
@@ -515,13 +488,12 @@ def _pytest_jobs(
             fact.directory or "unit_tests" for fact in selected_facts
         }
         for fact in selected_facts:
-            venv_name, venv_issues = _resolve_pytest_venv(
+            venv_name = _resolve_venv_name(
                 config,
-                fact.path,
+                config.tests.pytest.overrides.get(fact.path),
                 fact.model_type,
                 fact.framework,
             )
-            issues.extend(venv_issues)
             key = (
                 device,
                 selection.image.target,

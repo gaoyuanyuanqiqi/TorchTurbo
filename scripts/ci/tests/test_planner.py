@@ -28,7 +28,6 @@ from scripts.ci.execution.producer.planner import (
     _marker,
     _profile,
     _required_container_images,
-    _resolve_pytest_venv,
     _resolve_scope,
     _resolve_venv_name,
     _task_group_directory,
@@ -254,15 +253,6 @@ def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
         if item.case_id == "qwen3_5_moe/sft_2npu"
     )
     assert _integration_venv(config, case.suite, case) == "lf"
-    path = "tests/unit_tests/models/qwen4_exp/test_model.py"
-    assert _resolve_pytest_venv(
-        config,
-        path,
-        "qwen4_exp",
-        None,
-    ) == ("qwen4_exp", [])
-
-
 def test_docs_only_profile_has_no_jobs(
     config: CiConfig,
     facts: CiFacts,
