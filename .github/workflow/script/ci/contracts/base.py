@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 SCHEMA_VERSION = 1
-CI_CONFIG_PATH = Path("scripts/ci/config/ci_config.yml")
+CI_CONFIG_PATH = Path(".github/workflow/script/ci/config/ci_config.yml")
 DEVICES = ("cpu", "npu", "gpu")
 PROFILE_NAMES = ("pull_request", "nightly")
 

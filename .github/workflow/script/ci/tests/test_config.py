@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci.contracts.image_contract import IMAGE_KINDS
-from scripts.ci.execution.producer.config import (
+from ci.contracts.image_contract import IMAGE_KINDS
+from ci.execution.producer.config import (
     CiConfig,
     CiConfigError,
     ConfigReader,
@@ -43,13 +43,13 @@ def test_venv_definitions_use_adapter_requirement_files(config: CiConfig) -> Non
         "qwen4_exp_swift",
     }
     assert config.venvs["lf"].requirements == [
-        "scripts/ci/config/envs/llamafactory_v0.txt"
+        ".github/workflow/script/ci/config/envs/llamafactory_v0.txt"
     ]
     assert config.venvs["swift"].requirements == [
-        "scripts/ci/config/envs/msswift.txt"
+        ".github/workflow/script/ci/config/envs/msswift.txt"
     ]
     assert config.venvs["qwen4_exp_swift"].requirements == [
-        "scripts/ci/config/envs/msswift.txt"
+        ".github/workflow/script/ci/config/envs/msswift.txt"
     ]
 
 

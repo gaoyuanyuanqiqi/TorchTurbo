@@ -8,20 +8,20 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci.contracts.planner_contract import (
+from ci.contracts.planner_contract import (
     ExecutionPlan,
     IntegrationSpec,
     PytestSpec,
 )
-from scripts.ci.cli import main
-from scripts.ci.execution.producer.config import (
+from ci.cli import main
+from ci.execution.producer.config import (
     CiConfig,
     OverrideConfig,
     bind_image_refs,
 )
-from scripts.ci.execution.producer.facts import CiFacts
-from scripts.ci.execution.producer.matrix import matrix_outputs
-from scripts.ci.execution.producer.planner import (
+from ci.execution.producer.facts import CiFacts
+from ci.execution.producer.matrix import matrix_outputs
+from ci.execution.producer.planner import (
     PlanError,
     PlanOptions,
     _integration_venv,

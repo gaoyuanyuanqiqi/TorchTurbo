@@ -89,7 +89,7 @@ jobs:
           if [ -n "$IMAGE_REF" ]; then
             args+=(--image-ref "$IMAGE_REF")
           fi
-          python3 -m scripts.ci plan "${args[@]}"
+          python3 -m ci plan "${args[@]}"
 
       - name: Upload plan
         if: always()
@@ -134,7 +134,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ci-result"
-          python3 -m scripts.ci execute \
+          python3 -m ci execute \
             --plan "$RUNNER_TEMP/ci-plan/plan.json" \
             --job-id "${{ matrix.job_id }}" \
             --output "$RUNNER_TEMP/ci-result/job-result.json" \
@@ -184,7 +184,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ci-result"
-          python3 -m scripts.ci execute \
+          python3 -m ci execute \
             --plan "$RUNNER_TEMP/ci-plan/plan.json" \
             --job-id "${{ matrix.job_id }}" \
             --output "$RUNNER_TEMP/ci-result/job-result.json" \
@@ -235,7 +235,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ci-results"
-          python3 -m scripts.ci gate \
+          python3 -m ci gate \
             --plan "$PLAN" \
             --results "$RESULTS" \
             --output "$DECISION" \

@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.ci.cli import main
-from scripts.ci.image.image_config import (
+from ci.cli import main
+from ci.image.image_config import (
     ImageError,
     RuntimeImage,
     load_image,
@@ -14,7 +14,7 @@ from scripts.ci.image.image_config import (
     load_specs,
     split_reference,
 )
-from scripts.ci.image.select_images import select_images
+from ci.image.select_images import select_images
 
 
 def _config() -> dict:
@@ -52,7 +52,7 @@ def _config() -> dict:
 
 
 def _write_repo(root: Path) -> Path:
-    config = root / "scripts/ci/config/ci_config.yml"
+    config = root / ".github/workflow/script/ci/config/ci_config.yml"
     config.parent.mkdir(parents=True)
     config.write_text(
         yaml.safe_dump(_config(), sort_keys=False),

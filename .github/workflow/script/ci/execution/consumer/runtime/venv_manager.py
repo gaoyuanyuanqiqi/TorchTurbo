@@ -18,7 +18,7 @@ from ....contracts.planner_contract import VenvSpec
 CPU_TORCH_VERSION = os.environ.get("CI_CPU_TORCH_VERSION", "2.10.0")
 READY_FILE = ".tt-ready.json"
 INSTALL_SCHEMA = "4"
-RUNTIME_DIR = Path("scripts/ci/execution/consumer/runtime")
+RUNTIME_DIR = Path(".github/workflow/script/ci/execution/consumer/runtime")
 
 
 @dataclass(frozen=True)

@@ -22,7 +22,7 @@ from .tools.json_io import canonical_json
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python3 -m scripts.ci",
+        prog="python3 -m ci",
         description=__doc__,
     )
     commands = parser.add_subparsers(dest="command", required=True)

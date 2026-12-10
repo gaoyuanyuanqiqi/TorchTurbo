@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from scripts.ci.contracts.base import ContractError
-from scripts.ci.contracts.image_contract import (
+from ci.contracts.base import ContractError
+from ci.contracts.image_contract import (
     ResolvedImage,
     ImageBuildResult,
 )

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci import cli
+from ci import cli
 
 
 def test_unified_cli_dispatches_classify(

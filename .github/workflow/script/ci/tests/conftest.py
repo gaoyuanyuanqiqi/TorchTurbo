@@ -6,22 +6,23 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[5]
+CI_SCRIPT_ROOT = ROOT / ".github/workflow/script"
+if str(CI_SCRIPT_ROOT) not in sys.path:
+    sys.path.insert(0, str(CI_SCRIPT_ROOT))
 
-from scripts.ci.contracts.base import GitSource  # noqa: E402
-from scripts.ci.execution.producer.config import (  # noqa: E402
+from ci.contracts.base import GitSource  # noqa: E402
+from ci.execution.producer.config import (  # noqa: E402
     CiConfig,
     ProfileSelection,
     bind_image_refs,
     load_config,
 )
-from scripts.ci.execution.producer.facts import (  # noqa: E402
+from ci.execution.producer.facts import (  # noqa: E402
     CiFacts,
     load_facts,
 )
-from scripts.ci.execution.producer.planner import (  # noqa: E402
+from ci.execution.producer.planner import (  # noqa: E402
     PlanOptions,
     _profile,
     build_plan,

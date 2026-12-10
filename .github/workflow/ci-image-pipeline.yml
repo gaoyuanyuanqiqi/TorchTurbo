@@ -78,7 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           args=(
-            python3 -m scripts.ci image build
+            python3 -m ci image build
             --image "$IMAGE_ID"
             --max-jobs "$MAX_JOBS"
             --output "$RUNNER_TEMP/image-result.json"

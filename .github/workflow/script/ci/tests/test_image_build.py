@@ -4,15 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci.image import build_image as image_build
-from scripts.ci.image.registry import (
+from ci.image import build_image as image_build
+from ci.image.registry import (
     DOCKER_V2,
     Manifest,
     Registry,
     RegistryError,
     verify_manifest,
 )
-from scripts.ci.image.build_image import (
+from ci.image.build_image import (
     BuildError,
     build_command,
     get_or_build_image,
@@ -21,7 +21,7 @@ from scripts.ci.image.build_image import (
     resolved_image_for_content_tag,
     patch_dockerfile,
 )
-from scripts.ci.image.image_config import load_image
+from ci.image.image_config import load_image
 
 DIGEST = "sha256:" + "a" * 64
 BUILT_DIGEST = "sha256:" + "b" * 64

@@ -46,7 +46,7 @@ jobs:
           git diff --name-only --diff-filter=AM --no-renames \
             "$BASE_SHA...HEAD" > "$changed"
           change_mode=$(
-            python3 -m scripts.ci classify \
+            python3 -m ci classify \
               --changed-files "$changed"
           )
 

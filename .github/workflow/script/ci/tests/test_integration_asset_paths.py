@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def _asset_path_module():
-    path = Path(__file__).resolve().parents[3] / "tests/integration_tests/scripts/gen_init_checkpoint.py"
+    path = Path(__file__).resolve().parents[5] / "tests/integration_tests/scripts/gen_init_checkpoint.py"
     spec = importlib.util.spec_from_file_location("ci_gen_init_checkpoint", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

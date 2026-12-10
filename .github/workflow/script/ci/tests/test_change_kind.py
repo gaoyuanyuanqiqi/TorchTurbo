@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from scripts.ci.tools.changed_files import (
+from ci.tools.changed_files import (
     ChangeKind,
     classify_changes,
 )
-from scripts.ci.cli import main
+from ci.cli import main
 
 
 def test_classify_changes_uses_image_code_docs_priority() -> None:
@@ -14,28 +14,28 @@ def test_classify_changes_uses_image_code_docs_priority() -> None:
     assert classify_changes(["docs/design.md", "README.md"]) == ChangeKind.DOCS_ONLY
     assert classify_changes([
         "docs/design.md",
-        "scripts/ci/execution/producer/planner.py",
+        ".github/workflow/script/ci/execution/producer/planner.py",
     ]) == ChangeKind.CODE
     assert classify_changes(["requirements.txt"]) == ChangeKind.CODE
     assert classify_changes(["docker/npu/Dockerfile_aarch64"]) == ChangeKind.IMAGE
     assert classify_changes(["docker/npu/setup.sh"]) == ChangeKind.CODE
-    assert classify_changes(["scripts/ci/config/ci_config.yml"]) == ChangeKind.CODE
-    assert classify_changes(["scripts/ci/image/select_images.py"]) == ChangeKind.CODE
+    assert classify_changes([".github/workflow/script/ci/config/ci_config.yml"]) == ChangeKind.CODE
+    assert classify_changes([".github/workflow/script/ci/image/select_images.py"]) == ChangeKind.CODE
     assert classify_changes([
         "docker/npu/Dockerfile_aarch64",
         "docs/design.md",
     ]) == ChangeKind.IMAGE
     assert classify_changes([
         "docker/npu/Dockerfile_aarch64",
-        "scripts/ci/execution/producer/planner.py",
+        ".github/workflow/script/ci/execution/producer/planner.py",
     ]) == ChangeKind.IMAGE
     assert classify_changes([
         "docker/npu-new/Dockerfile_new",
-        "scripts/ci/config/ci_config.yml",
+        ".github/workflow/script/ci/config/ci_config.yml",
     ]) == ChangeKind.IMAGE
     assert classify_changes([
         "docker/npu/setup.sh",
-        "scripts/ci/execution/producer/planner.py",
+        ".github/workflow/script/ci/execution/producer/planner.py",
     ]) == ChangeKind.CODE
 
 

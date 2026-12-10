@@ -5,11 +5,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.ci.image.select_images import ImageSelectionError, select_images
+from ci.image.select_images import ImageSelectionError, select_images
 
 
 def _write_two_image_repo(root: Path) -> Path:
-    config = root / "scripts/ci/config/ci_config.yml"
+    config = root / ".github/workflow/script/ci/config/ci_config.yml"
     config.parent.mkdir(parents=True)
     document = {
         "platforms": {
@@ -78,7 +78,7 @@ def test_non_dockerfile_changes_select_no_images(tmp_path: Path) -> None:
     assert select_images(tmp_path, changed_files=["docker/npu/setup.sh"]) == []
     assert select_images(
         tmp_path,
-        changed_files=["scripts/ci/config/ci_config.yml"],
+        changed_files=[".github/workflow/script/ci/config/ci_config.yml"],
     ) == []
 
 
@@ -135,7 +135,7 @@ def test_new_image_with_new_dockerfile_is_selected(tmp_path: Path) -> None:
     selected = select_images(
         tmp_path,
         changed_files=[
-            "scripts/ci/config/ci_config.yml",
+            ".github/workflow/script/ci/config/ci_config.yml",
             "docker/npu-cann92/Dockerfile",
         ],
     )

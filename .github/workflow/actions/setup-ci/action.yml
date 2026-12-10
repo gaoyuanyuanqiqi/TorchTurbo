@@ -7,7 +7,7 @@ inputs:
     required: false
     default: "3.11"
   ci-dependencies:
-    description: Install scripts/ci/config/requirements-ci.txt when "true".
+    description: Install .github/workflow/script/ci/config/requirements-ci.txt when "true".
     required: false
     default: "true"
 
@@ -18,10 +18,18 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
+    - name: Add CI tooling to PYTHONPATH
+      shell: bash
+      run: |
+        set -euo pipefail
+        printf 'PYTHONPATH=%s%s\n' \
+          "$GITHUB_WORKSPACE/.github/workflow/script" \
+          "${PYTHONPATH:+:$PYTHONPATH}" >> "$GITHUB_ENV"
+
     - name: Install CI dependencies
       if: ${{ inputs.ci-dependencies == 'true' }}
       shell: bash
       run: |
         set -euo pipefail
         python3 -m pip install --quiet --disable-pip-version-check \
-          -r scripts/ci/config/requirements-ci.txt
+          -r .github/workflow/script/ci/config/requirements-ci.txt

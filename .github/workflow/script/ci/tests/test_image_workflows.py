@@ -84,12 +84,12 @@ def test_image_pr_owns_cpu_precheck_build_and_candidate_tests(
 def test_test_pipeline_uses_only_the_unified_cli(repo_root: Path) -> None:
     runs = _run_text(_workflow(repo_root, "ci-test-pipeline.yml"))
 
-    assert "python3 -m scripts.ci plan" in runs
-    assert "python3 -m scripts.ci execute" in runs
-    assert "python3 -m scripts.ci gate" in runs
-    assert "scripts.ci.execution.producer.cli" not in runs
-    assert "scripts.ci.execution.consumer.executor" not in runs
-    assert "scripts.ci.execution.finalization.gate" not in runs
+    assert "python3 -m ci plan" in runs
+    assert "python3 -m ci execute" in runs
+    assert "python3 -m ci gate" in runs
+    assert "ci.execution.producer.cli" not in runs
+    assert "ci.execution.consumer.executor" not in runs
+    assert "ci.execution.finalization.gate" not in runs
 
 
 def test_image_workflows_use_the_unified_cli(repo_root: Path) -> None:
@@ -102,11 +102,11 @@ def test_image_workflows_use_the_unified_cli(repo_root: Path) -> None:
         )
     )
 
-    assert "python3 -m scripts.ci classify" in runs
-    assert "python3 -m scripts.ci image plan" in runs
-    assert "python3 -m scripts.ci image build" in runs
-    assert "scripts.ci.tools.changed_files" not in runs
-    assert "scripts.ci.image.cli" not in runs
+    assert "python3 -m ci classify" in runs
+    assert "python3 -m ci image plan" in runs
+    assert "python3 -m ci image build" in runs
+    assert "ci.tools.changed_files" not in runs
+    assert "ci.image.cli" not in runs
 
 
 def test_ci_checks_preserve_the_original_title_and_ruff_behavior(

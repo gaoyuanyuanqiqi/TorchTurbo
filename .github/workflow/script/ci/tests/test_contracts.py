@@ -5,20 +5,20 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci.contracts.base import SCHEMA_VERSION, ContractError
-from scripts.ci.contracts.executor_contract import (
+from ci.contracts.base import SCHEMA_VERSION, ContractError
+from ci.contracts.executor_contract import (
     Failure,
     JobResult,
     TaskEvidence,
     TaskResult,
     load_job_result,
 )
-from scripts.ci.contracts.planner_contract import (
+from ci.contracts.planner_contract import (
     IntegrationSpec,
     load_planner_output,
 )
-from scripts.ci.execution.producer.planner import build_planner_output
-from scripts.ci.tools.json_io import write_json
+from ci.execution.producer.planner import build_planner_output
+from ci.tools.json_io import write_json
 
 
 def test_plan_round_trip(tmp_path: Path, pr_plan) -> None:

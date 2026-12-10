@@ -2,23 +2,23 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from scripts.ci.contracts.base import SCHEMA_VERSION, Diagnostic
-from scripts.ci.contracts.executor_contract import (
+from ci.contracts.base import SCHEMA_VERSION, Diagnostic
+from ci.contracts.executor_contract import (
     Failure,
     JobResult,
     TaskEvidence,
     TaskResult,
 )
-from scripts.ci.contracts.planner_contract import PytestSpec
-from scripts.ci.execution.finalization import gate
-from scripts.ci.execution.finalization.gate import decide_plan, decide_planner_output
-from scripts.ci.execution.producer.planner import (
+from ci.contracts.planner_contract import PytestSpec
+from ci.execution.finalization import gate
+from ci.execution.finalization.gate import decide_plan, decide_planner_output
+from ci.execution.producer.planner import (
     PlanOptions,
     build_plan,
     build_execution_plan,
     build_planner_output,
 )
-from scripts.ci.tools.json_io import read_json, write_json
+from ci.tools.json_io import read_json, write_json
 
 
 def _result_for(plan, job, status: str = "passed") -> JobResult:
@@ -332,12 +332,12 @@ def test_planner_issue_path_is_not_a_task_id(pr_plan) -> None:
     output = build_planner_output(
         errors=(Diagnostic(
             code="lint",
-            location="scripts/ci/x.py",
+            location=".github/workflow/script/ci/x.py",
             message="bad",
         ),),
     )
     failure = decide_planner_output(output).failures[0]
-    assert failure["path"] == "scripts/ci/x.py"
+    assert failure["path"] == ".github/workflow/script/ci/x.py"
     assert "task_id" not in failure
 
 

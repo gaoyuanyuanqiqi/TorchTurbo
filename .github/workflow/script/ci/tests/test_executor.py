@@ -5,21 +5,21 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci.execution.consumer import executor
-from scripts.ci.execution.consumer import process
-from scripts.ci.execution.consumer import integration_job
-from scripts.ci.execution.consumer import pytest_job
-from scripts.ci.execution.consumer.runtime import device_probe
-from scripts.ci.contracts.executor_contract import (
+from ci.execution.consumer import executor
+from ci.execution.consumer import process
+from ci.execution.consumer import integration_job
+from ci.execution.consumer import pytest_job
+from ci.execution.consumer.runtime import device_probe
+from ci.contracts.executor_contract import (
     Failure,
     load_job_result,
 )
-from scripts.ci.contracts.planner_contract import IntegrationSpec, PytestSpec
-from scripts.ci.execution.producer.planner import (
+from ci.contracts.planner_contract import IntegrationSpec, PytestSpec
+from ci.execution.producer.planner import (
     build_planner_output,
 )
-from scripts.ci.execution.consumer.runtime.venv_manager import Venv
-from scripts.ci.tools.json_io import write_json
+from ci.execution.consumer.runtime.venv_manager import Venv
+from ci.tools.json_io import write_json
 
 
 def _fake_venv(tmp_path: Path, job) -> Venv:

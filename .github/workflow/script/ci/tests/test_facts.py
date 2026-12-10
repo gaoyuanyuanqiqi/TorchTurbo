@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from scripts.ci.execution.producer.facts import (
+from ci.execution.producer.facts import (
     INTEGRATION_RUNNER_SCRIPT,
     INTEGRATION_SUITE_DIRECTORY,
     _collect_pytest_path_metadata,
