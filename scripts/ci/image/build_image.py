@@ -8,11 +8,9 @@ import shutil
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from ..contracts.image_contract import ImageBuildResult, ResolvedImage
-from ..tools.json_io import content_digest
-from .image_config import ImageError, ImageSpec, load_image
+from .image_config import ImageSpec, load_image
 from .registry import Manifest, Registry, RegistryError, verify_manifest
 
 BUILD_LOG = Path("/tmp/build.log")
@@ -26,75 +24,43 @@ class BuildError(RuntimeError):
     """Raised when an image cannot be built or verified."""
 
 
-@dataclass(frozen=True)
-class ImagePlan:
-    spec: ImageSpec
-    content_hash: str
-
-    @property
-    def image_id(self) -> str:
-        return self.spec.image_id
-
-    @property
-    def content_tag(self) -> str:
-        prefix = self.spec.alias.removesuffix("-base")
-        return f"{prefix}-{self.content_hash.removeprefix('sha256:')[:12]}"
-
-    @property
-    def content_ref(self) -> str:
-        return f"{self.spec.repository}:{self.content_tag}"
-
-
-def get_content_hash(root: Path, spec: ImageSpec) -> str:
-    """Hash the Dockerfile, platform and manual revision of one image."""
-    path = root / spec.dockerfile
-    try:
-        dockerfile = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise ImageError(f"cannot read dockerfile {spec.dockerfile}: {exc}") from exc
-    return content_digest({
-        "dockerfile": dockerfile,
-        "platform": spec.platform,
-        "revision": spec.revision,
-    })
-
-
-def get_image_plan(root: Path, image_id: str) -> ImagePlan:
-    spec = load_image(root, image_id)
-    return ImagePlan(spec=spec, content_hash=get_content_hash(root, spec))
-
-
-def _resolved_image(plan: ImagePlan, digest: str) -> ResolvedImage:
+def _resolved_image(spec: ImageSpec, digest: str) -> ResolvedImage:
     return ResolvedImage(
-        image_id=plan.image_id,
-        target=plan.spec.target,
+        image_id=spec.image_id,
+        target=spec.target,
         kind="container",
-        ref=f"{plan.spec.repository}@{digest}",
+        ref=f"{spec.repository}@{digest}",
     )
 
 
-def _resolved_image_from_manifest(plan: ImagePlan, manifest: Manifest) -> ResolvedImage:
+def _resolved_image_from_manifest(
+    spec: ImageSpec,
+    manifest: Manifest,
+) -> ResolvedImage:
     verify_manifest(manifest)
-    return _resolved_image(plan, manifest.digest)
+    return _resolved_image(spec, manifest.digest)
 
 
 def _image_outcome(
-    plan: ImagePlan,
+    spec: ImageSpec,
     image: ResolvedImage,
     *,
     built: bool,
     elapsed_seconds: int = 0,
     alias: str = "",
 ) -> ImageBuildResult:
-    return ImageBuildResult(image=image, content_hash=plan.content_hash,
+    return ImageBuildResult(image=image, content_hash=spec.content_hash,
                             built=built, elapsed_seconds=elapsed_seconds,
                             alias=alias)
 
 
-def resolved_image_for_content_tag(plan: ImagePlan, content_tag: str) -> ResolvedImage:
+def resolved_image_for_content_tag(
+    spec: ImageSpec,
+    content_tag: str,
+) -> ResolvedImage:
     """Resolve one content tag to an immutable image."""
-    registry = Registry(plan.spec.repository)
-    return _resolved_image_from_manifest(plan, registry.require_manifest(content_tag))
+    registry = Registry(spec.repository)
+    return _resolved_image_from_manifest(spec, registry.require_manifest(content_tag))
 
 
 def check_build_environment() -> None:
@@ -138,14 +104,13 @@ def max_jobs(
 
 
 def build_command(
-    plan: ImagePlan,
+    spec: ImageSpec,
     *,
     use_cache: bool,
     builder: str = "",
     jobs: int = 1,
     dockerfile: Path | None = None,
 ) -> list[str]:
-    spec = plan.spec
     cache_args: list[str] = []
     if use_cache:
         scope = f"torchturbo-{spec.alias}"
@@ -160,7 +125,7 @@ def build_command(
         f"--file={dockerfile or spec.dockerfile}",
         f"--build-arg=MAX_JOBS={jobs}", *build_args,
         "--provenance=false", "--sbom=false", *cache_args,
-        "--tag", plan.content_ref,
+        "--tag", spec.content_ref,
         "--output=type=image,push=true,oci-mediatypes=false", spec.context,
     ]
 
@@ -168,16 +133,16 @@ def build_command(
 # Compiling the FLA library requires cloning its GitCode repository, but GitCode
 # rejects requests from the git version bundled in the CANN base image. Patch
 # only the build Dockerfile so the image content identity stays unchanged.
-def patch_dockerfile(plan: ImagePlan, root: Path) -> tuple[Path, Path | None]:
+def patch_dockerfile(spec: ImageSpec, root: Path) -> tuple[Path, Path | None]:
     """Patch the build Dockerfile with a GitCode-compatible user agent."""
-    original = root / plan.spec.dockerfile
+    original = root / spec.dockerfile
     source = original.read_text(encoding="utf-8")
-    user_agent = plan.spec.ci_build_args.get("GIT_HTTP_USER_AGENT", "")
+    user_agent = spec.ci_build_args.get("GIT_HTTP_USER_AGENT", "")
     if not user_agent or "GIT_HTTP_USER_AGENT" in source:
         return original, None
     patched, count = _FROM_LINE.subn(rf"\1\n{_GIT_USER_AGENT_PATCH}", source)
     if not count:
-        raise BuildError(f"dockerfile has no FROM instruction: {plan.spec.dockerfile}")
+        raise BuildError(f"dockerfile has no FROM instruction: {spec.dockerfile}")
     with tempfile.NamedTemporaryFile(
         "w", encoding="utf-8", prefix="torchturbo-ci-Dockerfile-",
         suffix=".tmp", delete=False,
@@ -202,16 +167,16 @@ def _run_build(command: list[str], *, cwd: Path) -> subprocess.CompletedProcess[
 
 
 def build_image(
-    plan: ImagePlan,
+    spec: ImageSpec,
     root: Path,
     *,
     use_cache: bool = True,
     builder: str = "",
     jobs: int = 1,
 ) -> int:
-    dockerfile, temporary = patch_dockerfile(plan, root)
+    dockerfile, temporary = patch_dockerfile(spec, root)
     try:
-        command = build_command(plan, use_cache=use_cache, builder=builder,
+        command = build_command(spec, use_cache=use_cache, builder=builder,
                                 jobs=jobs, dockerfile=dockerfile)
         started = time.monotonic()
         process = _run_build(command, cwd=root)
@@ -235,62 +200,62 @@ def get_or_build_image(
     jobs: str = "auto",
 ) -> ImageBuildResult:
     """Return an immutable content image, building it only when it is absent."""
-    plan = get_image_plan(root, image_id)
-    registry = Registry(plan.spec.repository)
-    manifest = registry.find_manifest(plan.content_tag)
+    spec = load_image(root, image_id)
+    registry = Registry(spec.repository)
+    manifest = registry.find_manifest(spec.content_tag)
     if manifest is not None:
         return _image_outcome(
-            plan, _resolved_image_from_manifest(plan, manifest), built=False
+            spec, _resolved_image_from_manifest(spec, manifest), built=False
         )
 
     check_build_environment()
-    elapsed = build_image(plan, root, use_cache=use_cache, builder=builder,
+    elapsed = build_image(spec, root, use_cache=use_cache, builder=builder,
                           jobs=max_jobs(jobs))
     image = _resolved_image_from_manifest(
-        plan, registry.require_manifest(plan.content_tag)
+        spec, registry.require_manifest(spec.content_tag)
     )
-    return _image_outcome(plan, image, built=True, elapsed_seconds=elapsed)
+    return _image_outcome(spec, image, built=True, elapsed_seconds=elapsed)
 
 
 def resolve_image(root: Path, image_id: str) -> ResolvedImage:
     """Resolve one logical image to an immutable image."""
-    plan = get_image_plan(root, image_id)
-    return resolved_image_for_content_tag(plan, plan.content_tag)
+    spec = load_image(root, image_id)
+    return resolved_image_for_content_tag(spec, spec.content_tag)
 
 
 def promote_image(root: Path, image_id: str) -> ImageBuildResult:
     """Move the stable publish alias to the tested content image."""
-    plan = get_image_plan(root, image_id)
-    registry = Registry(plan.spec.repository)
+    spec = load_image(root, image_id)
+    registry = Registry(spec.repository)
     expected_digest = _resolved_image_from_manifest(
-        plan, registry.require_manifest(plan.content_tag)).digest
+        spec, registry.require_manifest(spec.content_tag)).digest
     check_build_environment()
-    registry.promote_to_alias(plan.spec.alias, expected_digest)
+    registry.promote_to_alias(spec.alias, expected_digest)
     alias_image = _resolved_image_from_manifest(
-        plan,
-        registry.require_manifest(plan.spec.alias),
+        spec,
+        registry.require_manifest(spec.alias),
     )
     if alias_image.digest != expected_digest:
         raise RegistryError(
-            f"promote verification failed: {plan.spec.alias}={alias_image.digest}, "
+            f"promote verification failed: {spec.alias}={alias_image.digest}, "
             f"expected {expected_digest}"
         )
 
-    return _image_outcome(plan, alias_image, built=False, alias=plan.spec.alias)
+    return _image_outcome(spec, alias_image, built=False, alias=spec.alias)
 
 
 def sync_alias(root: Path, image_id: str) -> ImageBuildResult:
     """Point the stable alias at the current content image when they differ."""
-    plan = get_image_plan(root, image_id)
-    registry = Registry(plan.spec.repository)
+    spec = load_image(root, image_id)
+    registry = Registry(spec.repository)
     content_image = _resolved_image_from_manifest(
-        plan, registry.require_manifest(plan.content_tag)
+        spec, registry.require_manifest(spec.content_tag)
     )
-    alias_manifest = registry.find_manifest(plan.spec.alias)
+    alias_manifest = registry.find_manifest(spec.alias)
     if alias_manifest is not None:
-        alias_image = _resolved_image_from_manifest(plan, alias_manifest)
+        alias_image = _resolved_image_from_manifest(spec, alias_manifest)
         if alias_image.digest == content_image.digest:
             return _image_outcome(
-                plan, alias_image, built=False, alias=plan.spec.alias
+                spec, alias_image, built=False, alias=spec.alias
             )
     return promote_image(root, image_id)

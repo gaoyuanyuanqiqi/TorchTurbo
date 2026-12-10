@@ -6,7 +6,6 @@ import pytest
 import yaml
 
 from scripts.ci.image.cli import main
-from scripts.ci.image.build_image import get_image_plan
 from scripts.ci.image.image_config import (
     ImageError,
     RuntimeImage,
@@ -87,57 +86,57 @@ def test_runtime_images_expose_host_and_unresolved_container(tmp_path: Path) -> 
 
 def test_build_hash_tracks_only_dockerfile_platform_and_revision(tmp_path: Path) -> None:
     config = _write_repo(tmp_path)
-    first = get_image_plan(tmp_path, "npu-a3-cann90")
+    first = load_image(tmp_path, "npu-a3-cann90")
 
     (tmp_path / "docker/npu/setup.sh").write_text("echo ignored\n", encoding="utf-8")
-    assert get_image_plan(tmp_path, "npu-a3-cann90").content_hash == first.content_hash
+    assert load_image(tmp_path, "npu-a3-cann90").content_hash == first.content_hash
 
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
     image = document["platforms"]["npu-a3"]["images"]["cann90"]
     image["build"]["ci_build_args"]["PIP_INDEX_URL"] = "https://example.invalid"
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
-    assert get_image_plan(tmp_path, "npu-a3-cann90").content_hash == first.content_hash
+    assert load_image(tmp_path, "npu-a3-cann90").content_hash == first.content_hash
 
     image["build"]["revision"] = 2
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
-    revision_change = get_image_plan(tmp_path, "npu-a3-cann90")
+    revision_change = load_image(tmp_path, "npu-a3-cann90")
     assert revision_change.content_hash != first.content_hash
 
     image["build"]["platform"] = "linux/amd64"
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
-    assert get_image_plan(tmp_path, "npu-a3-cann90").content_hash != (
+    assert load_image(tmp_path, "npu-a3-cann90").content_hash != (
         revision_change.content_hash
     )
 
     (tmp_path / "docker/npu/Dockerfile_aarch64").write_text(
         "FROM base:two\n", encoding="utf-8"
     )
-    assert get_image_plan(tmp_path, "npu-a3-cann90").content_hash != (
+    assert load_image(tmp_path, "npu-a3-cann90").content_hash != (
         revision_change.content_hash
     )
 
 
 def test_build_hash_is_a_full_sha256_and_context_is_derived(tmp_path: Path) -> None:
     _write_repo(tmp_path)
-    plan = get_image_plan(tmp_path, "npu-a3-cann90")
+    spec = load_image(tmp_path, "npu-a3-cann90")
 
-    assert plan.content_hash.startswith("sha256:")
-    assert len(plan.content_hash) == len("sha256:") + 64
-    assert plan.spec.context == "docker/npu"
-    assert plan.content_tag.startswith("cann9.0.0-a3-")
-    assert plan.content_ref.startswith("registry.example/team/image:cann9.0.0-a3-")
+    assert spec.content_hash.startswith("sha256:")
+    assert len(spec.content_hash) == len("sha256:") + 64
+    assert spec.context == "docker/npu"
+    assert spec.content_tag.startswith("cann9.0.0-a3-")
+    assert spec.content_ref.startswith("registry.example/team/image:cann9.0.0-a3-")
 
 
 def test_publish_alias_does_not_change_the_build_hash(tmp_path: Path) -> None:
     config = _write_repo(tmp_path)
-    first = get_image_plan(tmp_path, "npu-a3-cann90")
+    first = load_image(tmp_path, "npu-a3-cann90")
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
     document["platforms"]["npu-a3"]["images"]["cann90"]["publish"]["ref"] = (
         "registry.example/team/image:cann9.0.0-a3-next"
     )
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
 
-    changed = get_image_plan(tmp_path, "npu-a3-cann90")
+    changed = load_image(tmp_path, "npu-a3-cann90")
     assert changed.content_hash == first.content_hash
     assert changed.content_ref != first.content_ref
 

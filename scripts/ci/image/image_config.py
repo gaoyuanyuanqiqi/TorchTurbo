@@ -11,6 +11,7 @@ import yaml
 
 from ..contracts.base import CI_CONFIG_PATH
 from ..tools.changed_files import is_dockerfile_path, normalize_repo_path
+from ..tools.json_io import content_digest
 
 _IMAGE_TAG_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 _CONTAINER_IMAGE_KEYS = {"kind", "ref", "build", "publish"}
@@ -41,12 +42,22 @@ class ImageSpec:
     alias: str
     dockerfile: str
     platform: str
+    content_hash: str
     revision: int = 1
     ci_build_args: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def context(self) -> str:
         return Path(self.dockerfile).parent.as_posix()
+
+    @property
+    def content_tag(self) -> str:
+        prefix = self.alias.removesuffix("-base")
+        return f"{prefix}-{self.content_hash.removeprefix('sha256:')[:12]}"
+
+    @property
+    def content_ref(self) -> str:
+        return f"{self.repository}:{self.content_tag}"
 
 
 def split_reference(ref: str) -> tuple[str, str]:
@@ -87,6 +98,23 @@ def _as_dockerfile(value: Any, where: str) -> str:
     return path
 
 
+def _content_hash(
+    root: Path,
+    dockerfile: str,
+    platform: str,
+    revision: int,
+) -> str:
+    try:
+        contents = (root / dockerfile).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ImageError(f"cannot read dockerfile {dockerfile}: {exc}") from exc
+    return content_digest({
+        "dockerfile": contents,
+        "platform": platform,
+        "revision": revision,
+    })
+
+
 def _reject_unknown_keys(value: Mapping[str, Any], allowed: set[str], where: str) -> None:
     unknown = sorted(set(value) - allowed)
     if unknown:
@@ -117,6 +145,7 @@ def _image_spec(
     revision = build.get("revision", 1)
     if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
         raise ImageError(f"{build_where}.revision must be a positive integer")
+    platform = _as_text(build.get("platform"), f"{build_where}.platform")
     build_args = _as_mapping(
         build.get("ci_build_args") or {}, f"{build_where}.ci_build_args"
     )
@@ -126,8 +155,9 @@ def _image_spec(
         repository=repository,
         alias=alias,
         dockerfile=dockerfile,
-        platform=_as_text(build.get("platform"), f"{build_where}.platform"),
+        platform=platform,
         revision=revision,
+        content_hash=_content_hash(root, dockerfile, platform, revision),
         ci_build_args={str(key): str(value) for key, value in build_args.items()},
     )
 
