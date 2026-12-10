@@ -160,7 +160,6 @@ def _run_qsa(rank: int, init_file: str, ratio12: bool) -> None:
         destroy_process_group()
 
 
-@pytest.mark.cpu
 @pytest.mark.skipif(
     not (dist.is_available() and dist.is_gloo_available()),
     reason="requires torch.distributed with Gloo support",

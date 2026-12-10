@@ -10,9 +10,6 @@ from torchturbo.ops import OpDispatcher, OpPolicy, registry
 from torchturbo.runtime.cpu import CpuRuntime
 
 
-pytestmark = [
-    pytest.mark.cpu,
-]
 
 
 

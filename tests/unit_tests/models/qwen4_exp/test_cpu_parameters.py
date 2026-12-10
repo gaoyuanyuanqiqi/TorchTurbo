@@ -11,9 +11,6 @@ from torchturbo.engine.backends.fsdp2.config import CPUOffloadMode
 from torchturbo.models.qwen4_exp.ple import NGramEmbedding
 
 
-pytestmark = [
-    pytest.mark.cpu,
-]
 
 
 

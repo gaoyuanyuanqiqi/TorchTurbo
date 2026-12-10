@@ -13,7 +13,6 @@ def _gdn_module():
     return gdn
 
 
-@pytest.mark.cpu
 def test_packed_params_builds_reusable_offsets_and_chunk_indices():
     cu_seqlens = torch.tensor([0, 65, 128], dtype=torch.int32)
 
@@ -25,7 +24,6 @@ def test_packed_params_builds_reusable_offsets_and_chunk_indices():
     assert packed.chunk_indices_list["64"] == [0, 0, 0, 1, 1, 0]
 
 
-@pytest.mark.cpu
 def test_packed_params_cache_is_owned_by_the_caller():
     calls = []
 
@@ -42,7 +40,6 @@ def test_packed_params_cache_is_owned_by_the_caller():
     assert calls == [cu_seqlens]
 
 
-@pytest.mark.cpu
 def test_kda_metadata_cache_reuses_boundaries_and_refreshes_mutations():
     from torchturbo.ops.providers.npu.kda import _prepare_kda_metadata
 
@@ -61,7 +58,6 @@ def test_kda_metadata_cache_reuses_boundaries_and_refreshes_mutations():
     _prepare_kda_metadata.cache_clear()
 
 
-@pytest.mark.cpu
 def test_kda_metadata_preserves_empty_sequence_numbering():
     from torchturbo.ops.providers.npu.kda import _prepare_kda_metadata
 
