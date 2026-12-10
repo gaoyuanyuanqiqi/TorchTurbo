@@ -1,0 +1,148 @@
+name: Ascend Image PR
+run-name: Image PR ${{ format('#{0}', github.event.pull_request.number) }}
+
+# Dockerfile PR validation. One Plan job does change classification and image
+# identity planning:
+#   Plan -> per-image build -> container tests -> Gate
+#
+# Any Dockerfile change, including a change that also touches code, uses this
+# image pipeline. Candidate tests run against the resulting image.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    branches: [main, ci/pr-replay-baseline]
+    paths:
+      - 'docker/**/Dockerfile*'
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: image-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Image plan
+    runs-on: ${{ vars.CI_CPU_RUNNER || 'ubuntu-22.04-arm' }}
+    timeout-minutes: 20
+    outputs:
+      change_kind: ${{ steps.images.outputs.change_kind }}
+      image_jobs: ${{ steps.images.outputs.image_jobs }}
+      image_count: ${{ steps.images.outputs.image_count }}
+      images: ${{ steps.images.outputs.images }}
+    steps:
+      - name: Check fork image PR approval
+        if: |
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          !contains(github.event.pull_request.labels.*.name, 'ci:image:build')
+        run: |
+          echo "::error::fork image PR requires maintainer approval via the 'ci:image:build' label"
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: install CI dependencies
+        run: python3 -m pip install --quiet --disable-pip-version-check -r scripts/ci/config/requirements-ci.txt
+
+      - name: select changed images
+        id: images
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          changed="$RUNNER_TEMP/ci-changed-files.txt"
+          git diff --name-only --diff-filter=AM --no-renames \
+            "$BASE_SHA...HEAD" > "$changed"
+          kind=$(python3 -m scripts.ci.tools.changed_files --changed-files "$changed")
+
+          python3 -m scripts.ci.image.cli plan \
+            --root "$GITHUB_WORKSPACE" --changed-files "$changed" \
+            --output "$RUNNER_TEMP/image-matrix.json" \
+            --github-output "$GITHUB_OUTPUT"
+
+          image_count=$(sed -n 's/^image_count=//p' "$GITHUB_OUTPUT" | tail -n 1)
+          case "${image_count:-0}:$kind" in
+            0:*) effective_kind=no_image ;;
+            *:image) effective_kind=image ;;
+            *) echo "::error::image changes require image; got $kind"; exit 1 ;;
+          esac
+
+          printf 'change_kind=%s\n' "$effective_kind" >> "$GITHUB_OUTPUT"
+          images=$(sed -n 's/^images=//p' "$GITHUB_OUTPUT" | tail -n 1)
+          printf '## Image PR change kind\n\n| kind | images |\n|---|---|\n| %s | %s |\n' \
+            "$effective_kind" "$images" >> "$GITHUB_STEP_SUMMARY"
+
+  build_and_test_images:
+    name: Build and test image (${{ matrix.image_id }})
+    needs: plan
+    if: |
+      !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.image_count != '0'
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(vars.CI_IMAGE_MAX_PARALLEL || '3') }}
+      matrix: ${{ fromJSON(needs.plan.outputs.image_jobs) }}
+    uses: ./.github/workflows/ascend-image-pipeline.yml
+    with:
+      image_id: ${{ matrix.image_id }}
+      target: ${{ matrix.target }}
+      checkout_ref: refs/pull/${{ github.event.pull_request.number }}/head
+    secrets:
+      SWR_USERNAME: ${{ secrets.SWR_USERNAME }}
+      SWR_PASSWORD: ${{ secrets.SWR_PASSWORD }}
+
+  gate:
+    name: Image gate
+    needs: [plan, build_and_test_images]
+    if: always()
+    runs-on: ${{ vars.CI_CPU_RUNNER || 'ubuntu-22.04-arm' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: evaluate image PR pipeline
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          CHANGE_KIND: ${{ needs.plan.outputs.change_kind }}
+          BUILD_RESULT: ${{ needs.build_and_test_images.result }}
+          IMAGE_COUNT: ${{ needs.plan.outputs.image_count }}
+          IMAGES: ${{ needs.plan.outputs.images }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+
+          [ "$PLAN_RESULT" = success ] || \
+            fail "plan result is $PLAN_RESULT"
+
+          case "$CHANGE_KIND" in
+            no_image) [ "${IMAGE_COUNT:-0}" -eq 0 ] || fail "no-image PR reported images" ;;
+            image) [ "${IMAGE_COUNT:-0}" -ge 1 ] || fail "no affected image" ;;
+            *) fail "unexpected change kind: $CHANGE_KIND" ;;
+          esac
+
+          if [ "${IMAGE_COUNT:-0}" -gt 0 ] && [ "$BUILD_RESULT" != success ]; then
+            fail "image build/test result is $BUILD_RESULT"
+          fi
+
+          echo "image PR pipeline passed for $CHANGE_KIND: $IMAGES" \
+            >> "$GITHUB_STEP_SUMMARY"
