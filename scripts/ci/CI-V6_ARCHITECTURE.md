@@ -520,11 +520,10 @@ repository@sha256:<64 lowercase hex>
 
 | Workflow | 触发 | 职责 |
 |---|---|---|
-| `ascend-pr.yml` | PR、workflow_call | 普通测试的 Plan、CPU、accelerator、Gate |
-| `ascend-image-pr.yml` | Dockerfile PR | 镜像选择、CPU preflight、候选镜像流水线、Gate |
-| `ascend-image-pipeline.yml` | workflow_call | 单镜像 build、container tests、Gate |
+| `ascend-pr.yml` | PR、workflow_call | 共享测试 Plan、CPU、accelerator、Gate |
+| `ascend-image-pr.yml` | Dockerfile PR | 镜像选择、候选镜像流水线、Gate |
+| `ascend-image-pipeline.yml` | workflow_call | 单镜像 build/reuse，然后复用共享测试管线 |
 | `ascend-image-promote.yml` | main push、manual | 将已验证的 content digest 提升到稳定 alias |
-| `ascend-manual-test.yml` | manual | 手动测试入口 |
 | `ascend-manual-image.yml` | manual | 手动镜像构建/复用入口 |
 | `ascend-nightly.yml` | manual | alias 同步后运行 nightly profile |
 
@@ -547,19 +546,22 @@ Workflow 只负责：
 ```text
 code
 docs_only
-image_only
-mixed
+image
 ```
 
 规则：
 
 - 无变更视为 `code`
 - 只有文档为 `docs_only`
-- 只有 `docker/**/Dockerfile*` 为 `image_only`
-- Dockerfile 和其他代码同时变更为 `mixed`
+- 任意 `docker/**/Dockerfile*` 变化为 `image`
+- 无 Dockerfile、存在非文档文件为 `code`
+- 其余为 `docs_only`
 
 普通 PR workflow 忽略 Dockerfile path，Dockerfile PR 由 image workflow
-处理。
+处理。Dockerfile 与其他代码同时变化时仍为 `image`，image pipeline 会复用
+已有的 content-tag 镜像或构建新镜像，然后把 `cpu,<target>` 和候选 digest
+传给共享测试管线。CPU/NPU 用例筛选、Plan、执行和 Gate 与 code 流程复用同一
+workflow；不再存在 `mixed` 模式或独立 CPU preflight。
 
 ## 12. Workflow 执行原则
 

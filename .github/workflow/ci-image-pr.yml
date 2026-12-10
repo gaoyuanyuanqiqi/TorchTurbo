@@ -1,0 +1,147 @@
+name: CI Image PR
+
+on:
+  pull_request_target:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - labeled
+    branches: [main]
+    paths:
+      - "docker/**/Dockerfile*"
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ci-image-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  approval:
+    name: Approval
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: Require label for fork image builds
+        if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          set -euo pipefail
+          if [[ ",$LABELS," != *,ci:image:build,* ]]; then
+            echo "::error::fork image PR requires the ci:image:build label"
+            exit 1
+          fi
+
+  dispatch:
+    name: Select images
+    needs: approval
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 15
+    outputs:
+      image_jobs: ${{ steps.images.outputs.image_jobs || '[]' }}
+      image_count: ${{ steps.images.outputs.image_count || '0' }}
+      images: ${{ steps.images.outputs.images || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-ci
+
+      - name: Select changed images
+        id: images
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          changed="$RUNNER_TEMP/changed.txt"
+          git diff --name-only --diff-filter=AM --no-renames \
+            "$BASE_SHA...HEAD" > "$changed"
+          change_mode=$(
+            python3 -m scripts.ci classify \
+              --changed-files "$changed"
+          )
+          if [ "$change_mode" != image ]; then
+            echo "::error::image entry requires image mode; got $change_mode"
+            exit 1
+          fi
+          python3 -m scripts.ci image plan \
+            --changed-files "$changed" \
+            --github-output "$GITHUB_OUTPUT"
+
+  cpu-precheck:
+    name: CPU precheck
+    needs: dispatch
+    uses: ./.github/workflows/ci-test-pipeline.yml
+    with:
+      checkout_ref: refs/pull/${{ github.event.pull_request.number }}/head
+      ci_type: pull_request
+      change_mode: code
+      target_filter: cpu
+      artifact_prefix: image-cpu-${{ github.run_id }}
+
+  image:
+    name: Image ${{ matrix.image_id }}
+    needs: [dispatch, cpu-precheck]
+    if: needs.dispatch.outputs.image_count != '0'
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(vars.CI_IMAGE_MAX_PARALLEL || '3') }}
+      matrix:
+        include: ${{ fromJSON(needs.dispatch.outputs.image_jobs) }}
+    uses: ./.github/workflows/ci-image-pipeline.yml
+    with:
+      image_id: ${{ matrix.image_id }}
+      target: ${{ matrix.target }}
+      checkout_ref: refs/pull/${{ github.event.pull_request.number }}/head
+    secrets:
+      SWR_USERNAME: ${{ secrets.SWR_USERNAME }}
+      SWR_PASSWORD: ${{ secrets.SWR_PASSWORD }}
+
+  image-gate:
+    name: image-gate
+    needs: [approval, dispatch, cpu-precheck, image]
+    if: always()
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: Check workflow result
+        env:
+          IMAGE_COUNT: ${{ needs.dispatch.outputs.image_count || '0' }}
+          APPROVAL_RESULT: ${{ needs.approval.result }}
+          DISPATCH_RESULT: ${{ needs.dispatch.result }}
+          CPU_RESULT: ${{ needs.cpu-precheck.result }}
+          IMAGE_RESULT: ${{ needs.image.result }}
+          IMAGES: ${{ needs.dispatch.outputs.images }}
+        run: |
+          set -euo pipefail
+          if [ "$IMAGE_COUNT" -le 0 ]; then
+            echo "::error::no image was selected"
+            exit 1
+          fi
+          for entry in \
+            "approval=$APPROVAL_RESULT" \
+            "dispatch=$DISPATCH_RESULT" \
+            "cpu-precheck=$CPU_RESULT" \
+            "image=$IMAGE_RESULT"
+          do
+            name=${entry%%=*}
+            result=${entry#*=}
+            if [ "$result" != success ]; then
+              echo "::error::$name finished with result $result"
+              exit 1
+            fi
+          done
+          echo "Validated images: $IMAGES" >> "$GITHUB_STEP_SUMMARY"

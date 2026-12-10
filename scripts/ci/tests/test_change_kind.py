@@ -9,7 +9,7 @@ from scripts.ci.tools.changed_files import (
 )
 
 
-def test_classify_changes_handles_docs_code_and_image_changes() -> None:
+def test_classify_changes_uses_image_code_docs_priority() -> None:
     assert classify_changes([]) == ChangeKind.CODE
     assert classify_changes(["docs/design.md", "README.md"]) == ChangeKind.DOCS_ONLY
     assert classify_changes([
@@ -17,22 +17,22 @@ def test_classify_changes_handles_docs_code_and_image_changes() -> None:
         "scripts/ci/execution/producer/planner.py",
     ]) == ChangeKind.CODE
     assert classify_changes(["requirements.txt"]) == ChangeKind.CODE
-    assert classify_changes(["docker/npu/Dockerfile_aarch64"]) == ChangeKind.IMAGE_ONLY
+    assert classify_changes(["docker/npu/Dockerfile_aarch64"]) == ChangeKind.IMAGE
     assert classify_changes(["docker/npu/setup.sh"]) == ChangeKind.CODE
     assert classify_changes(["scripts/ci/config/ci_config.yml"]) == ChangeKind.CODE
     assert classify_changes(["scripts/ci/image/select_images.py"]) == ChangeKind.CODE
     assert classify_changes([
         "docker/npu/Dockerfile_aarch64",
         "docs/design.md",
-    ]) == ChangeKind.IMAGE_ONLY
+    ]) == ChangeKind.IMAGE
     assert classify_changes([
         "docker/npu/Dockerfile_aarch64",
         "scripts/ci/execution/producer/planner.py",
-    ]) == ChangeKind.MIXED
+    ]) == ChangeKind.IMAGE
     assert classify_changes([
         "docker/npu-new/Dockerfile_new",
         "scripts/ci/config/ci_config.yml",
-    ]) == ChangeKind.MIXED
+    ]) == ChangeKind.IMAGE
     assert classify_changes([
         "docker/npu/setup.sh",
         "scripts/ci/execution/producer/planner.py",

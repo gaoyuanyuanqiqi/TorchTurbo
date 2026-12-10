@@ -18,7 +18,7 @@ from .image_contract import ResolvedImage
 
 JOB_KINDS = ("pytest", "integration")
 PLANNER_OUTPUT_STATUSES = ("ready", "failed")
-CHANGE_MODES = ("code", "docs_only", "image_only", "mixed")
+CHANGE_MODES = ("code", "docs_only", "image")
 
 
 @dataclass(frozen=True)

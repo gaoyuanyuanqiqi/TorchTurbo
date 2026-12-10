@@ -49,21 +49,19 @@ class ChangeKind(str, Enum):
 
     CODE = "code"
     DOCS_ONLY = "docs_only"
-    IMAGE_ONLY = "image_only"
-    MIXED = "mixed"
+    IMAGE = "image"
 
 
 def classify_changes(paths: Iterable[str]) -> ChangeKind:
-    """Select docs, code, image-only or mixed changes from paths."""
+    """Select image, code, or docs-only changes with image priority."""
     values = [path.strip() for path in paths if path.strip()]
     if not values:
         return ChangeKind.CODE
 
     has_image = any(is_dockerfile_path(value) for value in values)
-    has_code = any(not is_dockerfile_path(value) and not is_docs_path(value)
-                   for value in values)
     if has_image:
-        return ChangeKind.MIXED if has_code else ChangeKind.IMAGE_ONLY
+        return ChangeKind.IMAGE
+    has_code = any(not is_docs_path(value) for value in values)
     return ChangeKind.CODE if has_code else ChangeKind.DOCS_ONLY
 
 

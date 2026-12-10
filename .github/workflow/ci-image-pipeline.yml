@@ -1,0 +1,114 @@
+name: CI Image Pipeline
+
+on:
+  workflow_call:
+    inputs:
+      image_id:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      checkout_ref:
+        required: true
+        type: string
+      max_jobs:
+        required: false
+        default: auto
+        type: string
+      use_cache:
+        required: false
+        default: true
+        type: boolean
+      runner:
+        required: false
+        default: ""
+        type: string
+    secrets:
+      SWR_USERNAME:
+        required: true
+      SWR_PASSWORD:
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build or reuse ${{ inputs.image_id }}
+    runs-on: ${{ inputs.runner || vars.CI_IMAGE_RUNNER || vars.CI_CPU_RUNNER || 'ubuntu-22.04-arm' }}
+    timeout-minutes: 350
+    outputs:
+      ref: ${{ steps.image.outputs.ref }}
+    concurrency:
+      group: ci-image-build-${{ inputs.image_id }}-${{ inputs.checkout_ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.checkout_ref }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-ci
+
+      - name: Log in to SWR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.SWR_REGISTRY || 'swr.cn-north-12.myhuaweicloud.com' }}
+          username: ${{ secrets.SWR_USERNAME }}
+          password: ${{ secrets.SWR_PASSWORD }}
+
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker-container
+
+      - name: Build or reuse
+        id: image
+        env:
+          IMAGE_ID: ${{ inputs.image_id }}
+          MAX_JOBS: ${{ inputs.max_jobs }}
+          USE_CACHE: ${{ inputs.use_cache }}
+        run: |
+          set -euo pipefail
+          args=(
+            python3 -m scripts.ci image build
+            --image "$IMAGE_ID"
+            --max-jobs "$MAX_JOBS"
+            --output "$RUNNER_TEMP/image-result.json"
+            --github-output "$GITHUB_OUTPUT"
+          )
+          if [ "$USE_CACHE" != true ]; then
+            args+=(--no-cache)
+          fi
+          "${args[@]}"
+
+      - name: Upload build log
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-image-log-${{ inputs.image_id }}-${{ github.run_id }}
+          path: /tmp/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+  tests:
+    name: Candidate tests ${{ inputs.image_id }}
+    needs: build
+    uses: ./.github/workflows/ci-test-pipeline.yml
+    with:
+      checkout_ref: ${{ inputs.checkout_ref }}
+      ci_type: pull_request
+      change_mode: code
+      target_filter: ${{ inputs.target }}
+      image_filter: ${{ inputs.image_id }}
+      image_ref: ${{ inputs.image_id }}=${{ needs.build.outputs.ref }}
+      artifact_prefix: image-${{ inputs.image_id }}

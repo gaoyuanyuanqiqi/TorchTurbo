@@ -268,7 +268,7 @@ def test_docs_only_profile_has_no_jobs(
     }
 
 
-@pytest.mark.parametrize("change_mode", ["image_only", "mixed"])
+@pytest.mark.parametrize("change_mode", ["image"])
 def test_non_code_change_modes_have_no_jobs(
     config: CiConfig,
     facts: CiFacts,
