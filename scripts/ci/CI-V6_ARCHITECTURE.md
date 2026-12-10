@@ -1,44 +1,119 @@
-# CI V6 Architecture
+# TorchTurbo CI V6 架构
 
-## 1. 总体分层
+> 状态：当前实现
+>
+> 更新日期：2026-12-10
+> 范围：`scripts/ci`、`.github/workflows/ascend-*.yml`
+
+本文是 TorchTurbo CI 的唯一架构文档。V3、V4、V5 和 workflow 重构文档中的
+历史方案已合并到本文，不再单独保留。
+
+## 1. 目标
+
+CI 的主链路是：
 
 ```text
-base      -> 通用契约与诊断
-config    -> 声明平台、镜像、venv、测试默认值和 profile
-facts     -> 发现测试文件与 integration case
-planner   -> 连接 config + facts，生成 ExecutionPlan
-matrix    -> 将 ExecutionPlan 投影为 workflow matrix
-consumer  -> 按 ExecutionPlan 执行并汇总结果
+变更分类
+  -> config + facts
+  -> Planner
+  -> ExecutionPlan
+  -> Executor
+  -> JobResult
+  -> Gate
 ```
 
-数据流：
+设计目标：
+
+1. Config 只声明资源、测试范围和运行参数。
+2. Facts 只发现仓库中真实存在的测试。
+3. Planner 是 config 与 facts 的唯一连接层。
+4. ExecutionPlan 是生产域和消费域之间唯一的执行契约。
+5. Matrix 和 Executor 只消费 ExecutionPlan。
+6. Gate 只根据 Plan 和 JobResult 做最终判断。
+7. 镜像域与执行域只通过 `RuntimeImage`、`ImageSpec`、
+   `ResolvedImage` 和 `ImageBuildResult` 交换数据。
+8. 不引入通用 CI DSL、工作流引擎或假想扩展点。
+
+## 2. 目录分层
+
+```text
+scripts/ci/
+  config/
+    ci_config.yml
+    requirements-ci.txt
+    envs/
+
+  contracts/
+    base.py
+    planner_contract.py
+    executor_contract.py
+    image_contract.py
+
+  execution/
+    producer/
+      config.py
+      facts.py
+      planner.py
+      matrix.py
+      cli.py
+    consumer/
+      executor.py
+      pytest_job.py
+      integration_job.py
+      process.py
+      runtime/
+    finalization/
+      gate.py
+
+  image/
+    image_config.py
+    select_images.py
+    build_image.py
+    registry.py
+    cli.py
+
+  tools/
+    changed_files.py
+    cli.py
+    json_io.py
+```
+
+## 3. 数据流
 
 ```text
 ci_config.yml
   python
   platforms: target、device、runner、image
   venvs
-  tests: timeout、override
-  profiles: PR/Nightly 选择哪些 image 和测试
+  tests: pytest、integration、timeout、override
+  profiles: pull_request、nightly
 
-facts
+repository facts
   pytest: path、directory、framework、model_type、device/rank
   integration: suite、case、framework、model_type、device/rank
 
 config + facts
         |
-      planner
+      Planner
         |
   ExecutionPlan
         |
-  matrix / consumer
+  matrix / Executor
+        |
+    JobResult
+        |
+       Gate
 ```
 
-## 2. 职责边界
+## 4. 配置模型
 
-### Config
+当前配置文件：
 
-只声明资源和执行范围，不扫描测试。
+```text
+scripts/ci/config/ci_config.yml
+```
+
+顶层配置：
 
 ```python
 @dataclass(frozen=True)
@@ -51,7 +126,10 @@ class CiConfig:
     runtime_images: dict[str, RuntimeImage]
 ```
 
-关键配置：
+`runtime_images` 是从 `platforms.*.images.*` 派生的运行时视图，不出现在 YAML
+中。
+
+关键类型：
 
 ```python
 @dataclass(frozen=True)
@@ -61,32 +139,33 @@ class PlatformConfig:
     images: dict[str, ImageConfig]
 
 @dataclass(frozen=True)
-class PytestConfig:
-    timeout_minutes: dict[str, int]
-    overrides: dict[str, OverrideConfig]
-
-@dataclass(frozen=True)
-class IntegrationSuiteConfig:
-    timeout_minutes: dict[str, int]
-    overrides: dict[str, OverrideConfig]
-
-@dataclass(frozen=True)
 class ProfileSelection:
     image: str
     pytest_dirs: list[str] | None = None
     integration_cases: list[str] | None = None
 ```
 
-Config 不负责：
+Profile 规则：
 
-- 发现真实测试文件
-- 选择具体 runner capacity
-- 解析最终 venv
-- 聚合 Job
+- `pull_request` 和 `nightly` 必须存在。
+- 每个 profile 至少有一个 image selection。
+- `pytest_dirs` 只能使用 `all` 或 `tests/unit_tests` 下的一级目录。
+- `integration_cases` 使用 `<suite>/<case>`，或使用 `all`。
+- 一个 profile 中不能重复选择同一镜像。
 
-### Facts
+## 5. Facts
 
-只描述仓库中真实存在什么。
+Facts 只描述仓库中实际存在的测试，不读取 image、runner、venv 或 profile。
+
+### 5.1 Pytest Facts
+
+扫描范围：
+
+```text
+tests/unit_tests/test_*.py
+```
+
+事实模型：
 
 ```python
 @dataclass(frozen=True)
@@ -96,73 +175,84 @@ class PytestFact:
     framework: str | None
     model_type: str | None
     ranks_by_device: Mapping[str, int]
-
-@dataclass(frozen=True)
-class IntegrationFact:
-    suite: str
-    case_id: str
-    model_type: str
-    framework: str
-    device: str
-    ranks: int
 ```
 
-`directory` 是 `tests/unit_tests` 下的一级目录，例如 `engine`、`models`、
-`adapters`。adapter 的 `framework` 保留真实目录名：
+路径分类：
 
 ```text
-tests/unit_tests/adapters/msswift       -> msswift
-tests/unit_tests/adapters/llamafactory_v0 -> llamafactory_v0
+tests/unit_tests/<directory>/...               -> directory
+tests/unit_tests/adapters/<framework>/...      -> adapters + framework
+tests/unit_tests/models/<model_type>/...       -> models + model_type
 ```
 
-Facts 不读取 image、runner、venv 或 profile，也不生成 Job。
+adapter framework 保留真实目录名，例如 `msswift` 和
+`llamafactory_v0`。Venv 归一化由 Planner 完成。
 
-### Planner
+设备来源：
 
-Planner 是 config 与 facts 的唯一连接层：
+- 显式 marker：`cpu`、`npu`、`gpu`
+- 多卡 marker：`multi_npu`、`multi_gpu`
+- 无设备 marker 时默认 CPU
 
-- 根据 profile 选择 image 和测试范围
-- 根据 facts 选择 device、rank 和测试目录
-- 解析 venv
-- 选择最小可满足 rank 的 runner
-- 聚合 Job
-- 计算 timeout
-- 生成并校验 ExecutionPlan
+rank 来源：
 
-### Matrix
+- pytest marker
+- `require_npus(n)`
+- `mp.spawn(..., nprocs=n)`
+- `init_process_group(..., world_size=n)`
+- `parametrize` 中的 `world_size`、`nprocs`、`num_processes`、`rank_size`
 
-Matrix 只消费 ExecutionPlan，不重新解释 config 或 facts。
+### 5.2 Integration Facts
 
-## 3. Image 与 Runner
-
-镜像定义位于：
+扫描：
 
 ```text
-platforms.<target>.images.<variant>
+tests/integration_tests/test_suite/*_suite.py
 ```
 
-运行时 ID 为：
+Facts 对每个 suite 执行：
 
-```text
-<target>-<variant>
+```bash
+python tests/integration_tests/scripts/run_tests.py \
+  --suite <suite> --list-cases --json
 ```
 
-例如：
+每个 case 必须提供：
 
-```text
-platforms.npu-a3.images.cann90 -> npu-a3-cann90
-```
+- `case_id`
+- `model_type`
+- `ranks`
+- `compare=true`
+- `update_golden=false`
+- `compare=true` 时提供存在的 golden 文件
 
-支持两种镜像：
+## 6. Planner
 
-- `host`：直接使用宿主 runner，`ref` 可以为空
-- `container`：必须有 `build` 和 `publish`，执行时必须绑定 digest
+Planner 负责所有关联和聚合决策：
 
-Runner 按 target 声明，planner 从满足 rank 的 capacities 中选择最小值。
+1. 根据 profile 选择 image 和测试范围。
+2. 将 `RuntimeImage` 解析为 digest-pinned `ResolvedImage`。
+3. 根据 facts 选择 device、rank 和测试路径。
+4. 解析 venv。
+5. 从满足 rank 的 runner capacities 中选择最小值。
+6. 聚合 pytest Job。
+7. 为 integration case 生成 Job。
+8. 计算 timeout。
+9. 生成并校验 ExecutionPlan。
 
-## 4. Venv 解析
+支持的计划过滤：
 
-framework 先归一化：
+- `image_filter`
+- `target_filter`
+- `job_filter`
+
+当普通代码 PR 没有显式提供镜像引用时，Planner CLI 会解析容器镜像的 content
+tag 为 digest 引用。Image PR 和 manual workflow 可以直接传入已构建的镜像
+引用。
+
+### 6.1 Venv 解析
+
+framework 归一化：
 
 ```text
 msswift         -> swift
@@ -171,31 +261,17 @@ llamafactory_v0 -> lf
 llamafactory    -> lf
 ```
 
-解析顺序：
+当前解析顺序：
 
-1. override
-2. `model_type + framework`
+1. path 或 case override
+2. `<model_type>_<framework>`
 3. framework
 4. model_type
 5. default
 
-组合键格式：
+### 6.2 Pytest Job 聚合
 
-```text
-<model_type>_<framework>
-```
-
-示例：
-
-```text
-qwen4_exp + swift -> qwen4_exp_swift
-qwen4_exp         -> qwen4_exp
-unknown           -> default
-```
-
-## 5. Job 聚合
-
-Pytest Job 聚合 key：
+聚合 key：
 
 ```python
 (
@@ -206,18 +282,24 @@ Pytest Job 聚合 key：
 )
 ```
 
-不包含 directory、suite 或 rank。
+directory、rank 和 suite 不进入 Job 聚合 key：
 
-- `device` 决定 pytest marker
-- `target` 决定 runner 和镜像目标
-- `image_id` 决定运行环境
-- `venv_name` 决定 Python 依赖环境
-- directory 只用于测试选择
-- rank 只用于 runner capacity 选择
+- directory 用于测试选择和 Task 分组。
+- rank 用于 runner capacity 选择。
+- 同一个 Job 内按测试目录生成多个 TestTask。
 
-Integration 保持 case 级 Job，因为每个 case 对应独立运行配置和产物。
+### 6.3 Runner 选择
 
-## 6. 执行契约
+Runner 按 target 配置。
+
+```text
+capacity >= required ranks
+```
+
+满足条件的 capacities 中选择最小值。固定 label 必须只有一个 capacity；
+动态 label 使用 `label_prefix + capacity`。
+
+## 7. 执行契约
 
 ```python
 @dataclass(frozen=True)
@@ -231,34 +313,203 @@ class Runtime:
     venv: VenvSpec
 
 @dataclass(frozen=True)
-class PytestSpec:
-    directory: str
-    test_files: tuple[str, ...]
-    device_marker: str
-
-@dataclass(frozen=True)
-class IntegrationSpec:
-    suite: str
-    case_id: str
-    framework: str
-    runner_script: str
-    runner_args: tuple[str, ...] = ()
-
-@dataclass(frozen=True)
 class Job:
     id: str
+    kind: str
     timeout_minutes: int
     runtime: Runtime
     tasks: tuple[TestTask, ...]
+
+@dataclass(frozen=True)
+class ExecutionPlan:
+    plan_id: str
+    ci_type: str
+    change_mode: str
+    git_source: GitSource
+    jobs: tuple[Job, ...]
 ```
 
-`ExecutionPlan` 是生产域和消费域之间唯一的执行契约。
+`plan_id` 是 Plan 内容的 digest。加载 Plan 时会重新计算并校验。
 
-## 7. 设计原则
+Task 类型：
 
-1. Config 只声明，不扫描测试。
-2. Facts 只发现，不解析运行环境。
-3. Planner 负责所有 join 和聚合决策。
-4. Directory 用于测试选择，不进入 Job 聚合 key。
-5. Rank 用于 runner 选择，不进入 Job 聚合 key。
-6. Matrix 和 consumer 只消费 ExecutionPlan。
+- `PytestSpec`：目录、文件列表、pytest marker
+- `IntegrationSpec`：suite、case、framework、runner script
+
+## 8. Executor 与 Gate
+
+Executor 执行单个 Job 并写入 `job-result.json`。
+
+Job 状态：
+
+```text
+passed
+failed
+cancelled
+infra_error
+```
+
+不提供 Job 级 skip。平台不可用应表现为失败、取消或基础设施错误，不能伪装成
+成功。
+
+pytest 用例级 skipped 仍记录在 `TaskEvidence.tests_skipped` 中。如果一个
+pytest task 收集到的用例全部被 skip，Gate 判定失败。
+
+Gate 校验：
+
+- Plan 内是否存在重复 pytest route
+- JobResult 是否缺少、重复或超出 Plan
+- `plan_id`、Job kind、Runtime 是否一致
+- passed Job 是否覆盖全部 Task
+- pytest evidence 是否存在
+- pytest 是否执行了 0 个用例或全部 skip
+- integration 是否产生 artifact
+- failed、cancelled、infra_error 是否有失败证据
+
+Gate 输出 `GateDecision`，包含 summary 和结构化 failures。
+
+## 9. 镜像域
+
+镜像逻辑 ID：
+
+```text
+<target>-<variant>
+```
+
+例如：
+
+```text
+platforms.npu-a3.images.cann90
+  -> npu-a3-cann90
+```
+
+镜像类型：
+
+- `host`：直接使用宿主 runner，允许空 `ref`
+- `container`：必须配置 `build` 和 `publish`
+
+### 9.1 数据模型
+
+```python
+@dataclass(frozen=True)
+class RuntimeImage:
+    image_id: str
+    target: str
+    kind: str
+    ref: str = ""
+
+@dataclass(frozen=True)
+class ImageSpec:
+    image_id: str
+    target: str
+    repository: str
+    alias: str
+    dockerfile: str
+    platform: str
+    content_hash: str
+    revision: int
+    ci_build_args: Mapping[str, str]
+
+@dataclass(frozen=True)
+class ResolvedImage:
+    image_id: str
+    target: str
+    kind: str
+    ref: str
+```
+
+`ImageSpec` 是完整的构建规格，不再存在独立的 `ImagePlan`。
+
+Content identity 只包含：
+
+- Dockerfile 内容
+- platform
+- manual revision
+
+`ci_build_args` 和 publish alias 不参与 content hash。
+
+派生值：
+
+```text
+content_tag = alias 去掉 -base 后的前缀 + content hash 前 12 位
+content_ref = repository:content_tag
+```
+
+Registry 返回的 manifest digest 必须构造为 `ResolvedImage`。执行域只接受：
+
+```text
+repository@sha256:<64 lowercase hex>
+```
+
+## 10. Workflow 入口
+
+| Workflow | 触发 | 职责 |
+|---|---|---|
+| `ascend-pr.yml` | PR、workflow_call | 普通测试的 Plan、CPU、accelerator、Gate |
+| `ascend-image-pr.yml` | Dockerfile PR | 镜像选择、CPU preflight、候选镜像流水线、Gate |
+| `ascend-image-pipeline.yml` | workflow_call | 单镜像 build、container tests、Gate |
+| `ascend-image-promote.yml` | main push、manual | 将已验证的 content digest 提升到稳定 alias |
+| `ascend-manual-test.yml` | manual | 手动测试入口 |
+| `ascend-manual-image.yml` | manual | 手动镜像构建/复用入口 |
+| `ascend-nightly.yml` | manual | alias 同步后运行 nightly profile |
+
+Nightly 自动 schedule 当前未启用。
+
+Workflow 只负责：
+
+- trigger、permission、concurrency
+- checkout、Python setup
+- matrix 展开
+- artifact 上传和下载
+- Job 依赖与最终状态接线
+
+测试选择、镜像选择、结果校验和 Gate 策略由 Python 负责。
+
+## 11. 变更分类
+
+支持的模式：
+
+```text
+code
+docs_only
+image_only
+mixed
+```
+
+规则：
+
+- 无变更视为 `code`
+- 只有文档为 `docs_only`
+- 只有 `docker/**/Dockerfile*` 为 `image_only`
+- Dockerfile 和其他代码同时变更为 `mixed`
+
+普通 PR workflow 忽略 Dockerfile path，Dockerfile PR 由 image workflow
+处理。
+
+## 12. Workflow 执行原则
+
+1. 每个入口只做一次变更分类。
+2. 每个入口只生成一次执行 Plan。
+3. Matrix 不重新解释 config 或 facts。
+4. Executor 失败通过退出码传递，不在 workflow 中重复判断。
+5. 最终 Gate 是唯一合并判断点。
+6. Image build 和 alias promotion 不进入普通测试 Job 图。
+7. Fork image PR 必须在 checkout PR code 前通过
+   `ci:image:build` label 审批。
+
+## 13. 本地验证
+
+```bash
+python -m pytest scripts/ci/tests -q
+ruff check scripts/ci
+python -m compileall -q scripts/ci
+git diff --check
+```
+
+## 14. 非目标
+
+- 不引入通用 CI DSL。
+- 不合并镜像域和执行域的职责。
+- 不把测试选择或 Gate 策略搬到更多 shell。
+- 不为假想复用引入通用 workflow 引擎。
+- 不恢复 Job 级 skip。
