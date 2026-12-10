@@ -21,7 +21,6 @@ from torchturbo.engine.backends.fsdp2.config import FSDPConfig, CPUOffloadConfig
 from torchturbo.engine.backends.fsdp2.checkpoint.weight_loader import DistParamLoader
 
 
-pytestmark = pytest.mark.cpu
 
 
 

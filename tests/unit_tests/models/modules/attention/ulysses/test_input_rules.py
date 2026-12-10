@@ -13,7 +13,6 @@ from torchturbo.models.modules.attention.ulysses import (
 )
 
 
-pytestmark = pytest.mark.cpu
 
 
 

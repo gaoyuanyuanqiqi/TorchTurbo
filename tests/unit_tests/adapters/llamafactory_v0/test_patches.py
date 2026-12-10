@@ -17,7 +17,6 @@ from torchturbo.adapters.llamafactory_v0.patches import (
 from torchturbo.models.qwen3_5_moe.lf_template import Qwen35DummyMediaPatch
 
 
-pytestmark = pytest.mark.cpu
 
 
 

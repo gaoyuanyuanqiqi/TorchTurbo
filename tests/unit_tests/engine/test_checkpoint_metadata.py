@@ -16,7 +16,6 @@ from torchturbo.engine.checkpoint.metadata import (
 from torchturbo.engine.config import EngineConfig
 
 
-pytestmark = pytest.mark.cpu
 
 
 

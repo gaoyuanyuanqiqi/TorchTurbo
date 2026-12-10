@@ -34,7 +34,6 @@ import torchturbo.runtime.runtime as runtime_module
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 def _adapter_cases():

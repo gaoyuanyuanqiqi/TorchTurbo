@@ -16,7 +16,6 @@ from torchturbo.runtime.cpu import CpuRuntime
 from torchturbo.runtime.cuda import CudaRuntime
 
 
-pytestmark = pytest.mark.cpu
 
 
 class _CpuGroupedLinear(nn.Module):

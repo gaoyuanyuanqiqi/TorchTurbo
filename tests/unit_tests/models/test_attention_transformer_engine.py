@@ -13,7 +13,6 @@ import torch.nn.functional as F
 from torchturbo.ops.providers.cuda import attention as cuda_attention
 
 
-pytestmark = pytest.mark.cpu
 
 
 

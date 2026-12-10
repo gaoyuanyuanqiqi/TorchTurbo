@@ -32,7 +32,6 @@ from .test_packed_inputs import (
 )
 
 
-pytestmark = pytest.mark.cpu
 
 
 def _make_mtp_model(block_size=0, num_stages=2):

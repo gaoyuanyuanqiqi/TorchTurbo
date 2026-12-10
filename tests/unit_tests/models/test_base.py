@@ -10,7 +10,6 @@ from torchturbo.models.kimi_k25.model import TurboKimiK25ForConditionalGeneratio
 from torchturbo.runtime import TurboDevice
 
 
-pytestmark = pytest.mark.cpu
 
 
 

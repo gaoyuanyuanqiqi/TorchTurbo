@@ -28,7 +28,6 @@ from torchturbo.runtime.cpu import CpuRuntime
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 _NGRAM_NAMES = (

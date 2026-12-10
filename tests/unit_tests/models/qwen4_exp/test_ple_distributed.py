@@ -35,7 +35,6 @@ from .test_ple import adapted, new_reference, row_ids
 from .test_ple_loading import load_tables, make_checkpoint
 
 
-pytestmark = pytest.mark.cpu
 
 
 

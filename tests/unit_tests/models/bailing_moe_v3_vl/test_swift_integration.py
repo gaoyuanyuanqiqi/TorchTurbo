@@ -20,7 +20,6 @@ from torchturbo.models.bailing_moe_v3_vl.model import (
 from .test_model import make_config
 
 
-pytestmark = pytest.mark.cpu
 
 
 

@@ -6,7 +6,6 @@ import torch
 from torchturbo.engine.utils import assert_packed_inputs, get_packed_boundaries
 
 
-pytestmark = pytest.mark.cpu
 
 
 

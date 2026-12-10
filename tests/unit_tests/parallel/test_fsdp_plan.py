@@ -23,7 +23,6 @@ from torchturbo.parallel import (
 from torchturbo.engine.utils import match_fqn
 
 
-pytestmark = pytest.mark.cpu
 
 
 

@@ -21,7 +21,6 @@ from torchturbo.models.modules.attention.ulysses import (  # noqa: E402
 )
 
 
-pytestmark = pytest.mark.cpu
 
 
 # (prompt, chosen response, rejected response) for each preference pair.

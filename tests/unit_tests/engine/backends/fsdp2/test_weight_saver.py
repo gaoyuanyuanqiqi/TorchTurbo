@@ -27,7 +27,6 @@ from torchturbo.models.qwen3_5_moe.configuration_qwen3_5_moe import (
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 

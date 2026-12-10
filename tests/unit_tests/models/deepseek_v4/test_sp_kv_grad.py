@@ -3,7 +3,6 @@
 import sys
 from pathlib import Path
 
-import pytest
 import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
@@ -19,7 +18,6 @@ from torchturbo.models.modules.attention.ulysses import (  # noqa: E402
 )
 from tests.support.distributed import destroy_process_group  # noqa: E402
 
-pytestmark = pytest.mark.cpu
 
 D, L = 32, 256
 HALF = L // 2

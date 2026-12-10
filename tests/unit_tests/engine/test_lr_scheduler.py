@@ -12,7 +12,6 @@ from torchturbo.engine.optimizers import MuonPlan, MuonRecipe, OptimizersContain
 from torchturbo.engine.optimizers.lr_scheduler import create_lr_scheduler
 
 
-pytestmark = pytest.mark.cpu
 
 
 

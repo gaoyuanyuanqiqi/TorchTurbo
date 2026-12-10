@@ -15,7 +15,6 @@ from torchturbo.models.modules.comm.comm import all_to_all
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 def _counts(world: int, case: str) -> list[list[int]]:

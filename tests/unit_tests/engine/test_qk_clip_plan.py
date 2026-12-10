@@ -24,7 +24,6 @@ from torchturbo.models.modules.attention.qk_clip import get_qk_clip_state
 from torchturbo.runtime.cpu import CpuRuntime
 
 
-pytestmark = pytest.mark.cpu
 
 
 

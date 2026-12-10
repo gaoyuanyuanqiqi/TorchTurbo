@@ -13,7 +13,6 @@ from torchturbo.engine.utils import (
 )
 
 
-pytestmark = pytest.mark.cpu
 
 
 

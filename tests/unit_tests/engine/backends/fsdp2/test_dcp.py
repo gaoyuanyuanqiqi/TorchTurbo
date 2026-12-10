@@ -18,7 +18,6 @@ from torchturbo.engine.optimizers import OptimizerClassPlan
 from torchturbo.runtime.cpu import CpuRuntime
 
 
-pytestmark = pytest.mark.cpu
 
 
 

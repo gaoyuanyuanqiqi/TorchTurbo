@@ -19,7 +19,6 @@ from torchturbo.runtime.npu import _NPU_DETERMINISTIC_ENV, NpuRuntime
 import torchturbo.runtime.runtime as runtime_impl
 
 
-pytestmark = pytest.mark.cpu
 
 
 

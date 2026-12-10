@@ -19,7 +19,6 @@ from torchturbo.ops import OpPolicy, get_or_create_ops
 from torchturbo.runtime.cpu import CpuRuntime
 
 
-pytestmark = pytest.mark.cpu
 
 
 @pytest.fixture(autouse=True)

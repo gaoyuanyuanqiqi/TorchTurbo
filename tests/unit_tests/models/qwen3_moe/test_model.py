@@ -7,7 +7,6 @@ import torch
 import pytest
 
 
-pytestmark = pytest.mark.cpu
 
 
 

@@ -16,7 +16,6 @@ from torchturbo.models.modules.attention.ulysses import ulysses as ulysses_modul
 from .flash_attention_fakes import lazy_flash_attention_kernels, process_flash_kwargs
 
 
-pytestmark = pytest.mark.cpu
 
 
 

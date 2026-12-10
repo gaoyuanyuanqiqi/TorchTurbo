@@ -17,7 +17,6 @@ from torchturbo.models.modules.attention.ulysses import (
 from torchturbo.utils.flash_attn_utils import get_unpad_data
 
 
-pytestmark = pytest.mark.cpu
 
 
 

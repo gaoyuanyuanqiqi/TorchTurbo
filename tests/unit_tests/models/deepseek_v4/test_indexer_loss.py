@@ -18,7 +18,6 @@ from .test_packed_inputs import (
 )
 
 
-pytestmark = pytest.mark.cpu
 
 
 

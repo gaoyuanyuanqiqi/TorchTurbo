@@ -25,7 +25,6 @@ from torchturbo.engine.backends.fsdp2.config import (
 )
 
 
-pytestmark = pytest.mark.cpu
 
 
 

@@ -21,7 +21,6 @@ from torchturbo.models.modules.vision.balance import (
 )
 
 
-pytestmark = pytest.mark.cpu
 
 
 

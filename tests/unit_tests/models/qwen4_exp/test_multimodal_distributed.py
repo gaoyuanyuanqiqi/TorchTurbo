@@ -29,7 +29,6 @@ from .test_multimodal import _cpu_flash
 from .test_ple_distributed import _init_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 

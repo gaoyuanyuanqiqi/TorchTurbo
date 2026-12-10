@@ -27,7 +27,6 @@ from tests.support.distributed import destroy_process_group
 from .test_trainer_packed import _packed_batch
 
 
-pytestmark = pytest.mark.cpu
 
 
 

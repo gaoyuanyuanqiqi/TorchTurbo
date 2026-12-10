@@ -19,7 +19,6 @@ from torchturbo.models.modules.attention.ulysses import (
 from torchturbo.parallel import FSDPParallelPlan, FSDPPlanSpec
 
 
-pytestmark = pytest.mark.cpu
 
 
 

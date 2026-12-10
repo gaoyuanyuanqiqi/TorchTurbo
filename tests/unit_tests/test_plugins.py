@@ -11,7 +11,6 @@ import types
 import pytest
 
 
-pytestmark = pytest.mark.cpu
 
 
 _REPO_ROOT = os.path.dirname(

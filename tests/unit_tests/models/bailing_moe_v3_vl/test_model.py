@@ -28,7 +28,6 @@ from torchturbo.models.modules.vision.io import VisionBatch
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 

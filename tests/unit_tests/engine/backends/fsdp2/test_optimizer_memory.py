@@ -31,7 +31,6 @@ from torchturbo.runtime import get_device_runtime
 from torchturbo.runtime.cpu import CpuRuntime
 
 
-pytestmark = pytest.mark.cpu
 
 
 

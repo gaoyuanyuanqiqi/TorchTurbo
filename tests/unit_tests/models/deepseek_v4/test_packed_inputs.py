@@ -12,7 +12,6 @@ from torchturbo.models.deepseek_v4.model import TurboDeepseekV4ForCausalLM
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 

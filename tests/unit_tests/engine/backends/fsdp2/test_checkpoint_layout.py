@@ -13,7 +13,6 @@ from torchturbo.engine.backends.fsdp2.checkpoint import layout as fsdp_layout
 from torchturbo.engine.checkpoint import CheckpointFormat, layout
 
 
-pytestmark = pytest.mark.cpu
 
 
 

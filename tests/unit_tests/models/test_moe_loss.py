@@ -17,7 +17,6 @@ from torchturbo.models.modules.moe.router import TopKRouter
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 

@@ -12,7 +12,6 @@ from torchturbo.models.bailing_hybrid import attention
 from torchturbo.models.bailing_hybrid.naive_kda import RMSNormGated
 
 
-pytestmark = pytest.mark.cpu
 
 
 

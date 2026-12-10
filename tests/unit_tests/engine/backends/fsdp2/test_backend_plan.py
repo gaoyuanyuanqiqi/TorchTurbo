@@ -29,7 +29,6 @@ from torchturbo.parallel import (
 )
 
 
-pytestmark = pytest.mark.cpu
 
 
 

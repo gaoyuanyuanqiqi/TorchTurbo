@@ -25,7 +25,6 @@ from torchturbo.models.modules.cpu_resident import (
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 

@@ -27,7 +27,6 @@ from torchturbo.ops import OpDispatcher, registry
 from torchturbo.runtime.cpu import CpuRuntime
 
 
-pytestmark = pytest.mark.cpu
 
 
 

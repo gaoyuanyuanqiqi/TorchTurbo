@@ -8,7 +8,6 @@ import torch
 from torchturbo.models.weight_converter import BaseWeightConverter
 
 
-pytestmark = pytest.mark.cpu
 
 
 

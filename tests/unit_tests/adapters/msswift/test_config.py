@@ -59,7 +59,6 @@ from torchturbo.engine.config import (  # noqa: E402
 )
 
 
-pytestmark = pytest.mark.cpu
 
 
 

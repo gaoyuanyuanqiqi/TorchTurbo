@@ -11,7 +11,6 @@ from torchturbo.models.modules.moe.utils import topk_softmax_with_capacity
 from torchturbo.runtime import is_cuda_available, is_npu_available
 
 
-pytestmark = pytest.mark.cpu
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda", "npu"])

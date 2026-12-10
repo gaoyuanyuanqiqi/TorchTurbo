@@ -21,7 +21,6 @@ import deepseekv4_1  # noqa: E402
 import kimik26  # noqa: E402
 
 
-pytestmark = pytest.mark.cpu
 
 
 

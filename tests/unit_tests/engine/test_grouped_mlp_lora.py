@@ -76,7 +76,6 @@ def test_bf16_experts_weight_activations_before_fc2(monkeypatch, use_lora, num_t
         torch.testing.assert_close(parameter.grad, ref_parameter.grad)
 
 
-pytestmark = pytest.mark.cpu
 
 
 

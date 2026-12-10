@@ -3,10 +3,8 @@ import torch
 from torchturbo.models.modules.attention.gdn.forward import (
     _interleave_qkv_conv_parameter,
 )
-import pytest
 
 
-pytestmark = pytest.mark.cpu
 
 
 

@@ -16,7 +16,6 @@ from torchturbo.engine.config import MuonOptimizerConfig
 from torchturbo.engine.optimizers import MuonPlan, MuonRecipe, OptimizersContainer
 
 
-pytestmark = pytest.mark.cpu
 
 
 

@@ -19,7 +19,6 @@ from torchturbo.runtime.cuda import CudaRuntime
 from torchturbo.runtime.npu import NpuRuntime
 
 
-pytestmark = pytest.mark.cpu
 
 
 def _configure_ops(monkeypatch, runtime, default_policy=OpPolicy.AUTO, overrides=None):

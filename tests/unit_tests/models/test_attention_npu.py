@@ -15,7 +15,6 @@ from torchturbo.runtime.npu import NpuRuntime
 from .flash_attention_fakes import lazy_flash_attention_kernels
 
 
-pytestmark = pytest.mark.cpu
 
 
 

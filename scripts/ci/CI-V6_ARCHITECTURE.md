@@ -177,6 +177,8 @@ class PytestFact:
     ranks_by_device: Mapping[str, int]
 ```
 
+`ranks_by_device` 由 collection item 最终 marker 聚合得到，不从测试源码推断。
+
 路径分类：
 
 ```text
@@ -188,21 +190,94 @@ tests/unit_tests/models/<model_type>/...       -> models + model_type
 adapter framework 保留真实目录名，例如 `msswift` 和
 `llamafactory_v0`。Venv 归一化由 Planner 完成。
 
+事实采集使用 pytest collection plugin：
+
+```bash
+pytest --collect-only \
+  -p scripts.ci.tools.collect_plugin \
+  --collect-json <facts.json>
+```
+
+插件从每个 `CollectedItem` 输出：
+
+```text
+nodeid
+file
+effective markers
+params
+```
+
+`facts.py` 只消费插件生成的 JSON，不再解析测试源码。
+
 设备来源：
 
 - 显式 marker：`cpu`、`npu`、`gpu`
 - 多卡 marker：`multi_npu`、`multi_gpu`
 - 无设备 marker 时默认 CPU
 
-rank 来源：
+rank 来源只有：
 
-- pytest marker
-- `require_npus(n)`
-- `mp.spawn(..., nprocs=n)`
-- `init_process_group(..., world_size=n)`
-- `parametrize` 中的 `world_size`、`nprocs`、`num_processes`、`rank_size`
+- 显式 `pytest.mark.ranks(n)`
+- 未声明时默认 1
 
-### 5.2 Integration Facts
+约束：
+
+- `multi_npu`、`multi_gpu` 必须声明 `ranks(n)`，且 `n >= 2`。
+- CPU 多进程测试暂不强制声明 ranks，因为 CPU runner 容量固定。
+- 不再从 `require_npus(n)`、`mp.spawn(nprocs=n)`、
+  `init_process_group(world_size=n)` 或 parametrize 参数猜测 rank。
+
+当前 `facts.py` 中的 AST marker 扫描、`_PytestRankVisitor` 和 rank 猜测属于
+迁移前实现，在 collection plugin 接入后必须删除。Facts 的正式输入只有 pytest
+collection 结果和配置文件中的路径选择。
+
+### 5.2 多卡识别的外部参考
+
+vllm-ascend 不通过 `multi_npu` marker 判断多卡。E2E 测试目录本身就是资源
+维度：
+
+```text
+tests/e2e/pull_request/one_card
+tests/e2e/pull_request/two_card
+tests/e2e/pull_request/four_card
+tests/e2e/pull_request/eight_card
+```
+
+CUDA/NPU 数量通过路径正则映射到逻辑 partition，再映射到固定 runner label：
+
+```text
+two_card  -> a3-2 -> linux-aarch64-a3-800i-2
+four_card -> a3-4 -> linux-aarch64-a3-800i-4
+```
+
+少量资源需求与目录不一致的用例使用单独文件级正则覆盖。Nightly 配置也直接
+声明 `linux-aarch64-a3-800i-2/4/8/16`。
+
+这个方案的前提是目录表达资源形态。TorchTurbo 当前不能直接照搬：
+
+```text
+tests/unit_tests/engine/
+tests/unit_tests/models/
+tests/unit_tests/adapters/
+tests/unit_tests/ops/
+```
+
+这些目录表达的是功能域，不是卡数。同一个 `engine`、`models` 或 `modules`
+目录下同时存在 CPU、NPU、单卡和多卡测试。如果按目录映射 runner，会把
+单卡和 CPU 测试错误路由到多卡资源，也会让新增测试因为目录位置改变资源语义。
+
+TorchTurbo 应采用混合模型：
+
+1. 目录继续负责 suite 和测试范围选择。
+2. 设备 marker 负责 CPU、NPU、GPU 分流。
+3. `multi_npu`、`multi_gpu` 配合显式 `ranks(n)` 负责资源容量。
+4. pytest collection plugin 负责读取 pytest 解析后的最终 marker。
+5. 不为每张卡数复制 `one_card`、`two_card`、`four_card` 功能目录。
+
+只有在确实需要按资源形态整体执行的大规模 E2E suite 中，才采用
+vllm-ascend 的目录路由模式。普通 `tests/unit_tests` 继续以功能目录为主。
+
+### 5.3 Integration Facts
 
 扫描：
 

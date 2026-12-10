@@ -29,7 +29,6 @@ from torchturbo.utils.torch_utils import torch_version
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 @pytest.fixture

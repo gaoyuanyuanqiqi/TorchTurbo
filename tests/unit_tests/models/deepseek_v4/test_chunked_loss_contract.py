@@ -15,7 +15,6 @@ from torchturbo.models.deepseek_v4.modeling_deepseek_v4 import (
 )
 
 
-pytestmark = pytest.mark.cpu
 
 
 

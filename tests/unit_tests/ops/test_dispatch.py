@@ -28,7 +28,6 @@ from torchturbo.runtime.cuda import CudaRuntime
 from torchturbo.runtime.npu import NpuRuntime
 
 
-pytestmark = pytest.mark.cpu
 
 
 

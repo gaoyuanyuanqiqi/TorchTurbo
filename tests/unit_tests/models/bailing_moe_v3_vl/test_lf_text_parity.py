@@ -9,7 +9,6 @@ import pytest
 from .test_swift_integration import processor
 
 
-pytestmark = pytest.mark.cpu
 
 
 

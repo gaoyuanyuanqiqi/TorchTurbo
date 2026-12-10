@@ -10,7 +10,6 @@ import torch
 from PIL import Image
 
 
-pytestmark = pytest.mark.cpu
 
 
 

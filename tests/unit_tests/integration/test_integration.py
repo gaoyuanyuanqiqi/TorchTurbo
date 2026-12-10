@@ -6,7 +6,6 @@ from unittest import mock
 import pytest
 
 
-pytestmark = pytest.mark.cpu
 
 
 

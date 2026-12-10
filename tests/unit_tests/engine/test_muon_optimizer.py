@@ -40,7 +40,6 @@ from torchturbo.models.modules.moe.moe_config import MoEConfig
 from torchturbo.utils.torch_utils import torch_version
 
 
-pytestmark = pytest.mark.cpu
 
 
 

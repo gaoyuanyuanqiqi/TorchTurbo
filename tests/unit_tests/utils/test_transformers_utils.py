@@ -18,7 +18,6 @@ from torchturbo.utils import transformers_utils
 from torchturbo.utils.transformers_utils import patch_dynamic_module_loading
 
 
-pytestmark = pytest.mark.cpu
 
 
 

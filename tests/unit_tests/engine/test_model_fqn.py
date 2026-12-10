@@ -6,7 +6,6 @@ import torch.nn as nn
 from torchturbo.engine.model_fqn import build_model_fqn_map
 
 
-pytestmark = pytest.mark.cpu
 
 
 

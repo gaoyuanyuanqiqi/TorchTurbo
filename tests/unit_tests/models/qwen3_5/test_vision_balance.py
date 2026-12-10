@@ -24,7 +24,6 @@ from torchturbo.parallel import VisionBalanceMode, VisionBalanceSpec
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 def _tower():

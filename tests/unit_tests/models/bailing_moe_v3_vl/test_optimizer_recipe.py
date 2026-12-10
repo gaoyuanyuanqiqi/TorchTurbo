@@ -22,7 +22,6 @@ from torchturbo.models.modules.moe.moe_config import MoEConfig
 from .test_model import make_config
 
 
-pytestmark = pytest.mark.cpu
 
 
 

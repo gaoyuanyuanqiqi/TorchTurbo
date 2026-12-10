@@ -15,7 +15,6 @@ from torchturbo.adapters.llamafactory_v0.trainer import (
 )
 
 
-pytestmark = pytest.mark.cpu
 
 
 

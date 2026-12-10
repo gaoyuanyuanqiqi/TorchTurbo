@@ -19,7 +19,6 @@ from torch import nn
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 

@@ -32,7 +32,6 @@ from torchturbo.utils.torch_utils import torch_version
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 _HAS_GLOO = dist.is_available() and dist.is_gloo_available()

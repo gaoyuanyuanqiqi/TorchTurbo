@@ -8,10 +8,8 @@ import torch
 from torchturbo.ops.providers.npu.matmul_add import (
     TorchNpuMatmulAdd,
 )
-import pytest
 
 
-pytestmark = pytest.mark.cpu
 
 
 

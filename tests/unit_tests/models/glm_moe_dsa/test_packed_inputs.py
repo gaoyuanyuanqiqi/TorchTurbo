@@ -6,7 +6,6 @@ import torch
 from torchturbo.models.glm_moe_dsa.modeling_glm_moe_dsa import GlmMoeDsaModel
 
 
-pytestmark = pytest.mark.cpu
 
 
 

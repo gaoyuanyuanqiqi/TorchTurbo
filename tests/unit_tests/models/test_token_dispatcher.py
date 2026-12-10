@@ -16,7 +16,6 @@ from torchturbo.runtime import TurboDevice
 from torchturbo.models.modules.moe.utils import maybe_move_tensor_to_cpu
 
 
-pytestmark = pytest.mark.cpu
 
 
 @pytest.mark.parametrize("as_numpy", [False, True])

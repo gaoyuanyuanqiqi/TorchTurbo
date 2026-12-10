@@ -17,7 +17,6 @@ import torchturbo.engine.args as args_module
 from tests.support.distributed import destroy_process_group
 
 
-pytestmark = pytest.mark.cpu
 
 
 
