@@ -482,7 +482,6 @@ def _pytest_job(
     return Job(
         id=job_id,
         kind="pytest",
-        allowed_skip_reasons=(),
         timeout_minutes=timeout,
         runtime=_runtime(
             config,
@@ -642,7 +641,6 @@ def _integration_jobs(
             jobs.append(Job(
                 id=job_id,
                 kind="integration",
-                allowed_skip_reasons=(),
                 timeout_minutes=timeout,
                 runtime=_runtime(
                     config,

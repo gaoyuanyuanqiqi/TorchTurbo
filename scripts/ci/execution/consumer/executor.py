@@ -65,8 +65,6 @@ def _job_result(
     status: str,
     duration_seconds: int,
     tasks: tuple[TaskResult, ...] = (),
-    skip_reason: str | None = None,
-    skip_message: str | None = None,
     failure: Failure | None = None,
     artifact_paths: dict[str, str] | None = None,
 ) -> JobResult:
@@ -79,8 +77,6 @@ def _job_result(
         duration_seconds=duration_seconds,
         runtime=job.runtime,
         tasks=tasks,
-        skip_reason=skip_reason,
-        skip_message=skip_message,
         failure=failure,
         artifact_paths=artifact_paths or {},
     )
@@ -389,31 +385,6 @@ def execute_job(
     return result
 
 
-def record_skip(
-    plan: ExecutionPlan,
-    job_id: str,
-    reason: str,
-    *,
-    output_dir: Path,
-    message: str = "",
-) -> JobResult:
-    """Write a structured skipped result for a platform-level skip."""
-    job = _job(plan, job_id)
-    if reason not in job.allowed_skip_reasons:
-        raise ExecutorError(f"job {job.id!r} does not allow skip reason {reason!r}")
-    output_dir.mkdir(parents=True, exist_ok=True)
-    result = _job_result(
-        plan,
-        job,
-        status="skipped",
-        duration_seconds=0,
-        skip_reason=reason,
-        skip_message=message or reason,
-    )
-    _write_result(result, output_dir)
-    return result
-
-
 def render_summary(result: JobResult) -> str:
     lines = [
         f"## CI Job: {result.status}",
@@ -452,25 +423,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--output", default="", help="JobResult JSON path")
     parser.add_argument("--root", default=None)
     parser.add_argument("--summary", default="")
-    parser.add_argument("--record-skip", default="", metavar="REASON",
-                        help="write a skipped JobResult instead of executing")
-    parser.add_argument("--skip-message", default="")
     args = parser.parse_args(argv)
     root = Path(args.root).resolve() if args.root else repository_root()
     try:
         plan = _load_ready_plan(Path(args.plan))
         output_dir = (Path(args.output).resolve().parent if args.output
                       else Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "ci-job")
-        if args.record_skip:
-            result = record_skip(
-                plan,
-                args.job_id,
-                args.record_skip,
-                output_dir=output_dir,
-                message=args.skip_message,
-            )
-        else:
-            result = execute_job(plan, args.job_id, output_dir=output_dir, root=root)
+        result = execute_job(plan, args.job_id, output_dir=output_dir, root=root)
     except (ContractError, ExecutorError, OSError) as exc:
         print(f"::error::{exc}", file=sys.stderr)
         return 2
@@ -481,7 +440,7 @@ def main(argv: list[str]) -> int:
     if args.summary:
         with Path(args.summary).open("a", encoding="utf-8") as output:
             output.write(render_summary(result))
-    return 0 if result.status in {"passed", "skipped"} else 1
+    return 0 if result.status == "passed" else 1
 
 
 if __name__ == "__main__":

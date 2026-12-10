@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import subprocess
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -17,7 +16,6 @@ from scripts.ci.contracts.executor_contract import (
 )
 from scripts.ci.contracts.planner_contract import IntegrationSpec, PytestSpec
 from scripts.ci.execution.producer.planner import (
-    build_execution_plan,
     build_planner_output,
 )
 from scripts.ci.execution.consumer.runtime.venv_manager import Venv
@@ -61,19 +59,6 @@ def test_probe_command_selects_device_code(tmp_path: Path) -> None:
     command = device_probe.probe_command(tmp_path / "python", "npu")
     assert command[:2] == [str(tmp_path / "python"), "-c"]
     assert "torch.npu.is_available()" in command[2]
-
-
-def _plan_with_allowed_skip(plan, job_id: str, reason: str):
-    jobs = tuple(
-        replace(job, allowed_skip_reasons=(reason,)) if job.id == job_id else job
-        for job in plan.jobs
-    )
-    return build_execution_plan(
-        ci_type=plan.ci_type,
-        change_mode=plan.change_mode,
-        git_source=plan.git_source,
-        jobs=jobs,
-    )
 
 
 def test_execute_pytest_job_writes_passing_result(
@@ -233,31 +218,6 @@ def test_environment_failure_still_writes_result(tmp_path: Path, monkeypatch, pr
     assert load_job_result(tmp_path / "result" / "job-result.json").status == "infra_error"
 
 
-def test_record_skip_enforces_allowed_reason(tmp_path: Path, pr_plan) -> None:
-    npu = next(
-        item for item in pr_plan.jobs
-        if item.kind == "pytest" and item.runtime.device == "npu"
-    )
-    plan = _plan_with_allowed_skip(pr_plan, npu.id, "maintenance")
-    result = executor.record_skip(
-        plan,
-        npu.id,
-        "maintenance",
-        output_dir=tmp_path / "skip",
-    )
-    assert result.status == "skipped"
-    assert result.skip_reason == "maintenance"
-    assert result.tasks == ()
-
-    with pytest.raises(executor.ExecutorError, match="does not allow"):
-        executor.record_skip(
-            plan,
-            npu.id,
-            "free-form-reason",
-            output_dir=tmp_path / "skip",
-        )
-
-
 def test_integration_command_comes_from_plan(
     tmp_path: Path, pr_plan
 ) -> None:
@@ -372,36 +332,6 @@ def test_pytest_command_uses_only_plan_evidence(tmp_path: Path, pr_plan) -> None
     assert command[-len(spec.test_files):] == list(spec.test_files)
     assert "-m" in command
     assert spec.device_marker in command
-
-
-def test_cli_record_skip_writes_result_file(tmp_path: Path, pr_plan) -> None:
-    plan_path = tmp_path / "plan.json"
-    output_path = tmp_path / "artifacts" / "job-result.json"
-    summary_path = tmp_path / "summary.md"
-    job = next(
-        item for item in pr_plan.jobs
-        if item.runtime.device == "npu" and item.kind == "pytest"
-    )
-    plan = _plan_with_allowed_skip(pr_plan, job.id, "maintenance")
-    write_json(plan_path, build_planner_output(
-        plan=plan,
-    ).to_dict())
-
-    assert executor.main([
-        "--plan", str(plan_path),
-        "--job-id", job.id,
-        "--record-skip", "maintenance",
-        "--skip-message", "NPU maintenance window",
-        "--output", str(output_path),
-        "--summary", str(summary_path),
-    ]) == 0
-
-    result = load_job_result(output_path)
-    assert result.status == "skipped"
-    assert result.skip_reason == "maintenance"
-    assert result.skip_message == "NPU maintenance window"
-    assert (output_path.parent / "job-result.json").is_file()
-    assert "## CI Job: skipped" in summary_path.read_text(encoding="utf-8")
 
 
 def test_cli_failed_result_returns_nonzero(

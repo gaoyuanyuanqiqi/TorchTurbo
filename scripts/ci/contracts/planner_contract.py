@@ -67,7 +67,6 @@ class TestTask(Contract):
 class Job(Contract):
     id: str
     kind: str
-    allowed_skip_reasons: tuple[str, ...]
     timeout_minutes: int
     runtime: Runtime
     tasks: tuple[TestTask, ...]

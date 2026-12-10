@@ -65,19 +65,6 @@ def _results(plan) -> list[JobResult]:
     return [_result_for(plan, job) for job in plan.jobs]
 
 
-def _plan_with_allowed_skip(plan, job_id: str, reason: str):
-    jobs = tuple(
-        replace(job, allowed_skip_reasons=(reason,)) if job.id == job_id else job
-        for job in plan.jobs
-    )
-    return build_execution_plan(
-        ci_type=plan.ci_type,
-        change_mode=plan.change_mode,
-        git_source=plan.git_source,
-        jobs=jobs,
-    )
-
-
 def test_all_jobs_pass(pr_plan) -> None:
     decision = decide_plan(pr_plan, _results(pr_plan))
     assert decision.status == "passed"
@@ -103,7 +90,6 @@ def test_docs_only_plan_passes_without_results(config, facts, source) -> None:
         "reported_jobs": 0,
         "passed": 0,
         "failed": 0,
-        "skipped": 0,
         "missing": 0,
         "unexpected": 0,
     }
@@ -153,43 +139,6 @@ def test_extra_result_fails(pr_plan) -> None:
     results.append(foreign)
     decision = decide_plan(pr_plan, results)
     assert "unexpected-result" in {failure["code"] for failure in decision.failures}
-
-
-def test_skip_reason_must_be_allowed(pr_plan) -> None:
-    job = next(item for item in pr_plan.jobs if item.runtime.device == "npu")
-    allowed = _plan_with_allowed_skip(pr_plan, job.id, "maintenance")
-    results = _results(allowed)
-    index = next(i for i, result in enumerate(results) if result.job_id == job.id)
-    results[index] = replace(
-        results[index],
-        status="skipped",
-        tasks=(),
-        failure=None,
-        skip_reason="maintenance",
-        skip_message="window",
-    )
-    assert decide_plan(allowed, results).status == "passed"
-
-    results[index] = replace(results[index], skip_reason="free-form")
-    decision = decide_plan(allowed, results)
-    assert decision.status == "failed"
-    assert "skip-reason" in {failure["code"] for failure in decision.failures}
-
-
-def test_skipped_result_with_tasks_fails(pr_plan) -> None:
-    job = next(item for item in pr_plan.jobs if item.runtime.device == "npu")
-    allowed = _plan_with_allowed_skip(pr_plan, job.id, "maintenance")
-    results = _results(allowed)
-    index = next(i for i, result in enumerate(results) if result.job_id == job.id)
-    results[index] = replace(
-        results[index],
-        status="skipped",
-        failure=None,
-        skip_reason="maintenance",
-        skip_message="window",
-    )
-    decision = decide_plan(allowed, results)
-    assert "skip-tasks" in {failure["code"] for failure in decision.failures}
 
 
 def test_failed_result_without_detail_fails(pr_plan) -> None:

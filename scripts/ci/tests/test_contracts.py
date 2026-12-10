@@ -115,12 +115,12 @@ def test_result_rejects_unknown_status(tmp_path: Path, pr_plan) -> None:
         load_job_result(path)
 
 
-def test_skipped_result_requires_reason(tmp_path: Path, pr_plan) -> None:
+def test_result_rejects_skipped_job_status(tmp_path: Path, pr_plan) -> None:
     value = _pytest_result(pr_plan).to_dict()
     value["status"] = "skipped"
     path = tmp_path / "result.json"
     write_json(path, value)
-    with pytest.raises(ContractError, match="requires skip.reason"):
+    with pytest.raises(ContractError, match="unknown status"):
         load_job_result(path)
 
 

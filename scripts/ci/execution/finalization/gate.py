@@ -149,15 +149,6 @@ def _result_failures(
     failures.extend(task_failures)
     if result.status == "passed":
         failures.extend(_passed_failures(job, result, actual, expected))
-    elif result.status == "skipped":
-        if result.skip_reason not in job.allowed_skip_reasons:
-            failures.append(_failure("skip-reason", "skip reason is not allowed by Plan", job_id=job.id))
-        if result.tasks:
-            failures.append(_failure(
-                "skip-tasks",
-                "skipped result contains task results",
-                job_id=job.id,
-            ))
     elif result.status == "failed":
         if result.failure is None and not any(
             task.status == "failed" and task.failure is not None
@@ -186,7 +177,7 @@ def _decision(
 
 def _empty_summary() -> dict[str, int]:
     keys = ("expected_jobs", "reported_jobs", "passed", "failed",
-            "skipped", "missing", "unexpected")
+            "missing", "unexpected")
     return dict.fromkeys(keys, 0)
 
 
@@ -236,7 +227,6 @@ def decide_plan(
         "reported_jobs": len(results),
         "passed": status_counts["passed"],
         "failed": status_counts["failed"] + status_counts["infra_error"] + status_counts["cancelled"],
-        "skipped": status_counts["skipped"],
         "missing": len(missing),
         "unexpected": sum(1 for job_id in by_id if job_id not in expected),
     }
@@ -286,9 +276,9 @@ def render_summary(decision: GateDecision) -> str:
     lines = [
         f"## CI Gate: {decision.status}",
         "",
-        "| expected | reported | passed | failed | skipped | missing | unexpected |",
-        "|---:|---:|---:|---:|---:|---:|---:|",
-        "| {expected_jobs} | {reported_jobs} | {passed} | {failed} | {skipped} | "
+        "| expected | reported | passed | failed | missing | unexpected |",
+        "|---:|---:|---:|---:|---:|---:|",
+        "| {expected_jobs} | {reported_jobs} | {passed} | {failed} | "
         "{missing} | {unexpected} |".format(**decision.summary),
     ]
     if decision.failures:
