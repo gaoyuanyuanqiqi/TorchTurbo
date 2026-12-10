@@ -265,7 +265,7 @@ def test_npu_job_cleans_up_environment(tmp_path: Path, monkeypatch, pr_plan) -> 
 def _patch_cleanup(monkeypatch) -> None:
     monkeypatch.setattr(
         process,
-        "_cleanup_run",
+        "_run",
         lambda command: subprocess.CompletedProcess(command, 1, "", ""),
     )
     monkeypatch.setattr(process.shutil, "which", lambda name: None)

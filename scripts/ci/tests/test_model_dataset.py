@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci.execution.consumer.runtime import model_dataset
-from scripts.ci.execution.consumer.runtime.model_dataset import (
+from tests.integration_tests.scripts import model_dataset
+from tests.integration_tests.scripts.model_dataset import (
     ModelDatasetError,
     allow_download_from_env,
     resolve_model_dataset_args,
@@ -191,10 +191,10 @@ def test_remote_source_uses_configured_fallback(
     def unavailable(*args: object, **kwargs: object) -> Path:
         raise ModelDatasetError("mirror unavailable")
 
-    monkeypatch.setattr(model_dataset, "_huggingface_path", unavailable)
+    monkeypatch.setattr(model_dataset, "_huggingface", unavailable)
     monkeypatch.setattr(
         model_dataset,
-        "_modelscope_path",
+        "_modelscope",
         lambda *args, **kwargs: data,
     )
 

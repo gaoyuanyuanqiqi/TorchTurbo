@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Compile CI configuration and test facts into an execution plan."""
 
 from __future__ import annotations
@@ -7,7 +6,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, NamedTuple
 
 from ...contracts.base import (
     PROFILE_NAMES,
@@ -62,7 +61,6 @@ class PlanOptions:
     change_mode: str = "code"
     image_filter: str = ""
     target_filter: str = ""
-    job_filter: str = ""
 
     def __post_init__(self) -> None:
         if self.ci_type not in PROFILE_NAMES:
@@ -70,9 +68,11 @@ class PlanOptions:
 
 
 @dataclass(frozen=True)
-class _SelectedImage:
+class _Selection:
+    """One profile row resolved to an image and its test selectors."""
+
     index: int
-    image: RuntimeImage
+    image: ResolvedImage
     pytest_dirs: tuple[str, ...]
     integration_cases: tuple[str, ...]
 
@@ -81,21 +81,11 @@ class _SelectedImage:
         return bool(self.pytest_dirs or self.integration_cases)
 
 
-@dataclass(frozen=True)
-class _ResolvedImageSelection:
-    index: int
-    image: ResolvedImage
-    pytest_dirs: tuple[str, ...]
-    integration_cases: tuple[str, ...]
+class _ResolvedScope(NamedTuple):
+    selections: tuple[_Selection, ...]
 
 
-@dataclass(frozen=True)
-class _ResolvedScope:
-    selections: tuple[_ResolvedImageSelection, ...]
-
-
-@dataclass(frozen=True)
-class _RunnerSelection:
+class _RunnerChoice(NamedTuple):
     target: str
     capacity: int
     label: str
@@ -156,7 +146,7 @@ def _runner_choice(
     runner: RunnerConfig,
     target: str,
     ranks: int,
-) -> _RunnerSelection:
+) -> _RunnerChoice:
     capacities = sorted(
         capacity for capacity in set(runner.capacities)
         if capacity >= ranks
@@ -168,14 +158,15 @@ def _runner_choice(
             "missing-runner",
         )])
     capacity = capacities[0]
-    label = runner.label or f"{runner.label_prefix}-{capacity}"
-    return _RunnerSelection(target, capacity, label)
+    return _RunnerChoice(
+        target,
+        capacity,
+        runner.label or f"{runner.label_prefix}-{capacity}",
+    )
 
 
 def _framework_key(framework: str | None) -> str | None:
-    if not framework:
-        return None
-    return FRAMEWORK_ALIASES.get(framework, framework)
+    return FRAMEWORK_ALIASES.get(framework, framework) if framework else None
 
 
 def _resolve_venv_name(
@@ -186,17 +177,13 @@ def _resolve_venv_name(
 ) -> str:
     if override is not None and override.venv is not None:
         return override.venv
-
     framework = _framework_key(framework)
-    if model_type and framework:
-        combo = f"{model_type}_{framework}"
-        if combo in config.venvs:
-            return combo
+    combo = f"{model_type}_{framework}" if model_type and framework else ""
+    if combo in config.venvs:
+        return combo
     if framework in config.venvs:
         return framework
-    if model_type in config.venvs:
-        return model_type
-    return "default"
+    return model_type if model_type in config.venvs else "default"
 
 
 def _venv_spec(config: CiConfig, name: str) -> VenvSpec:
@@ -225,21 +212,21 @@ def _integration_venv(
     )
 
 
-def _select_profile_images(
+def _profile_entries(
     config: CiConfig,
     profile: list[ProfileSelection],
     profile_name: str,
     image_filter: str,
     target_filter: str,
-) -> tuple[_SelectedImage, ...]:
+) -> tuple[ProfileSelection, ...]:
     if image_filter and image_filter not in config.runtime_images:
         raise PlanError([_issue(
             "image_filter",
             f"unknown image {image_filter!r}",
             "unknown-image",
         )])
-
-    selected: list[_SelectedImage] = []
+    targets = set(_values(target_filter))
+    selected: list[ProfileSelection] = []
     for index, entry in enumerate(profile):
         if image_filter and entry.image != image_filter:
             continue
@@ -250,36 +237,27 @@ def _select_profile_images(
                 f"unknown image {entry.image!r}",
                 "unknown-image",
             )])
-        selected.append(_SelectedImage(
-            index=index,
-            image=image,
-            pytest_dirs=tuple(entry.pytest_dirs or ()),
-            integration_cases=tuple(entry.integration_cases or ()),
-        ))
-
-    if image_filter and not selected:
-        raise PlanError([_issue(
-            "image_filter",
-            f"profile {profile_name!r} does not select {image_filter!r}",
-            "unused-image-filter",
-        )])
-
-    targets = set(_values(target_filter))
-    available_targets = {item.image.target for item in selected}
-    unknown_targets = sorted(targets - available_targets)
-    if unknown_targets:
+        if not targets or image.target in targets:
+            selected.append(entry)
+    unknown = sorted(targets - {
+        config.runtime_images[entry.image].target for entry in selected
+    })
+    if unknown:
         raise PlanError([
             _issue(
                 target,
                 f"target {target!r} is not selected by profile {profile_name!r}",
                 "unknown-target",
             )
-            for target in unknown_targets
+            for target in unknown
         ])
-    return tuple(
-        item for item in selected
-        if not targets or item.image.target in targets
-    )
+    if image_filter and not selected:
+        raise PlanError([_issue(
+            "image_filter",
+            f"profile {profile_name!r} does not select {image_filter!r}",
+            "unused-image-filter",
+        )])
+    return tuple(selected)
 
 
 def _resolve_image(image: RuntimeImage) -> ResolvedImage:
@@ -298,27 +276,39 @@ def _resolve_image(image: RuntimeImage) -> ResolvedImage:
         )]) from exc
 
 
+def _select_profile_images(
+    config: CiConfig,
+    profile: list[ProfileSelection],
+    profile_name: str,
+    image_filter: str,
+    target_filter: str,
+) -> tuple[_Selection, ...]:
+    entries = _profile_entries(
+        config, profile, profile_name, image_filter, target_filter
+    )
+    selected = [
+        _Selection(
+            index=index,
+            image=_resolve_image(config.runtime_images[entry.image]),
+            pytest_dirs=tuple(entry.pytest_dirs or ()),
+            integration_cases=tuple(entry.integration_cases or ()),
+        )
+        for index, entry in ((profile.index(item), item) for item in entries)
+    ]
+    return tuple(selection for selection in selected if selection.has_tests)
+
+
 def _resolve_scope(
     config: CiConfig,
     profile: list[ProfileSelection],
     options: PlanOptions,
 ) -> _ResolvedScope:
-    selections = _select_profile_images(
+    return _ResolvedScope(_select_profile_images(
         config,
         profile,
         options.ci_type,
         options.image_filter,
         options.target_filter,
-    )
-    return _ResolvedScope(tuple(
-        _ResolvedImageSelection(
-            index=selection.index,
-            image=_resolve_image(selection.image),
-            pytest_dirs=selection.pytest_dirs,
-            integration_cases=selection.integration_cases,
-        )
-        for selection in selections
-        if selection.has_tests
     ))
 
 
@@ -326,10 +316,9 @@ def _required_container_images(
     config: CiConfig,
     options: PlanOptions,
 ) -> tuple[str, ...]:
-    """Return container images needed by the active profile."""
     if options.change_mode != "code":
         return ()
-    selected = _select_profile_images(
+    entries = _profile_entries(
         config,
         _profile(config, options.ci_type),
         options.ci_type,
@@ -337,9 +326,10 @@ def _required_container_images(
         options.target_filter,
     )
     return tuple(sorted({
-        item.image.image_id
-        for item in selected
-        if item.has_tests and item.image.kind == "container"
+        image.image_id
+        for entry in entries
+        if (image := config.runtime_images[entry.image]).kind == "container"
+        and (entry.pytest_dirs or entry.integration_cases)
     }))
 
 
@@ -347,18 +337,14 @@ def _pytest_directory_selected(
     selected: tuple[str, ...],
     directory: str | None,
 ) -> bool:
-    if "all" in selected:
-        return True
-    return directory is not None and directory in selected
+    return "all" in selected or directory is not None and directory in selected
 
 
 def _integration_case_selected(
     selected: tuple[str, ...],
     case: IntegrationFact,
 ) -> bool:
-    if "all" in selected:
-        return True
-    return f"{case.suite}/{case.case_id}" in selected
+    return "all" in selected or f"{case.suite}/{case.case_id}" in selected
 
 
 def _marker(device: str) -> str:
@@ -391,7 +377,7 @@ def _runtime(
     ranks: int,
     image: ResolvedImage,
     venv_name: str,
-    runner: _RunnerSelection,
+    runner: _RunnerChoice,
 ) -> Runtime:
     return Runtime(
         device=device,
@@ -410,13 +396,15 @@ def _pytest_job(
     job_ids: set[str],
     issues: list[Diagnostic],
 ) -> Job | None:
-    platform = _platform(config, group.target)
     try:
-        runner = _runner_choice(platform.runner, group.target, group.max_ranks)
+        runner = _runner_choice(
+            _platform(config, group.target).runner,
+            group.target,
+            group.max_ranks,
+        )
     except PlanError as exc:
         issues.extend(exc.issues)
         return None
-
     timeout = config.tests.pytest.timeout_minutes.get(group.device)
     if timeout is None:
         issues.append(_issue(
@@ -429,24 +417,20 @@ def _pytest_job(
         override = config.tests.pytest.overrides.get(fact.path)
         if override is not None and override.timeout_minutes is not None:
             timeout = max(timeout, override.timeout_minutes)
-
     job_id = _claim_job_id(
-        slugify(
-            f"pytest-{group.device}-{group.image.image_id}-{group.venv_name}"
-        ),
+        slugify(f"pytest-{group.device}-{group.image.image_id}-{group.venv_name}"),
         job_ids,
         runner.name,
     )
     by_directory: dict[str, list[PytestFact]] = {}
     for fact in group.entries.values():
         by_directory.setdefault(_task_group_directory(fact), []).append(fact)
-    marker = _marker(group.device)
     tasks = tuple(
         TestTask(
             id=f"{job_id}/{slugify(directory)}-{slugify(group.device)}",
             spec=PytestSpec(
                 directory=directory,
-                device_marker=marker,
+                device_marker=_marker(group.device),
                 test_files=tuple(sorted(fact.path for fact in facts)),
             ),
         )
@@ -472,22 +456,19 @@ def _pytest_job(
 def _pytest_jobs(
     config: CiConfig,
     facts: CiFacts,
-    scope: _ResolvedScope,
+    selections: tuple[_Selection, ...],
     profile_name: str,
     issues: list[Diagnostic],
 ) -> list[Job]:
     groups: dict[tuple[str, str, str, str], _PytestGroup] = {}
-    for selection in scope.selections:
+    for selection in selections:
         device = _platform(config, selection.image.target).device
-        selected_facts = [
+        matched = [
             fact for fact in facts.pytest
             if _pytest_directory_selected(selection.pytest_dirs, fact.directory)
             and device in fact.ranks_by_device
         ]
-        seen_directories = {
-            fact.directory or "unit_tests" for fact in selected_facts
-        }
-        for fact in selected_facts:
+        for fact in matched:
             venv_name = _resolve_venv_name(
                 config,
                 config.tests.pytest.overrides.get(fact.path),
@@ -503,10 +484,10 @@ def _pytest_jobs(
             group = groups.setdefault(
                 key,
                 _PytestGroup(
-                    device=device,
-                    target=selection.image.target,
-                    image=selection.image,
-                    venv_name=venv_name,
+                    device,
+                    selection.image.target,
+                    selection.image,
+                    venv_name,
                 ),
             )
             group.entries.setdefault(fact.path, fact)
@@ -514,18 +495,15 @@ def _pytest_jobs(
                 group.max_ranks,
                 fact.ranks_by_device[device],
             )
-
+        seen_directories = {_task_group_directory(fact) for fact in matched}
         for directory in selection.pytest_dirs:
-            if directory == "all":
-                continue
-            if directory not in seen_directories:
+            if directory != "all" and directory not in seen_directories:
                 issues.append(_issue(
                     f"profiles.{profile_name}[{selection.index}].pytest_dirs",
                     f"pytest directory {directory!r} has no tests for "
                     f"{selection.image.target}",
                     "empty-pytest-directory",
                 ))
-
     jobs: list[Job] = []
     job_ids: set[str] = set()
     for key in sorted(groups):
@@ -538,29 +516,22 @@ def _pytest_jobs(
 def _integration_jobs(
     config: CiConfig,
     facts: CiFacts,
-    scope: _ResolvedScope,
+    selections: tuple[_Selection, ...],
     profile_name: str,
     issues: list[Diagnostic],
 ) -> list[Job]:
     jobs: list[Job] = []
     job_ids: set[str] = set()
     seen: set[tuple[str, str, str, str]] = set()
-    cases_by_id = {
-        f"{case.suite}/{case.case_id}": case
-        for case in facts.integration
-    }
-
-    for selection in scope.selections:
+    known_cases = {f"{case.suite}/{case.case_id}" for case in facts.integration}
+    for selection in selections:
         target = selection.image.target
         device = _platform(config, target).device
         for case in facts.integration:
             if not _integration_case_selected(selection.integration_cases, case):
                 continue
             case_key = f"{case.suite}/{case.case_id}"
-            if (
-                "all" not in selection.integration_cases
-                and case.device != device
-            ):
+            if "all" not in selection.integration_cases and case.device != device:
                 issues.append(_issue(
                     f"profiles.{profile_name}[{selection.index}]"
                     f".integration_cases.{case_key}",
@@ -578,18 +549,16 @@ def _integration_jobs(
                     "unknown-suite",
                 ))
                 continue
-            dedupe = (
-                case.suite,
-                case.case_id,
-                target,
-                selection.image.image_id,
-            )
+            dedupe = (case.suite, case.case_id, target, selection.image.image_id)
             if dedupe in seen:
                 continue
             seen.add(dedupe)
-            platform = _platform(config, target)
             try:
-                runner = _runner_choice(platform.runner, target, case.ranks)
+                runner = _runner_choice(
+                    _platform(config, target).runner,
+                    target,
+                    case.ranks,
+                )
             except PlanError as exc:
                 issues.extend(exc.issues)
                 continue
@@ -604,7 +573,6 @@ def _integration_jobs(
             override = suite.overrides.get(case.case_id)
             if override is not None and override.timeout_minutes is not None:
                 timeout = max(timeout, override.timeout_minutes)
-            venv_name = _integration_venv(config, case.suite, case)
             job_id = _claim_job_id(
                 slugify(f"integration-{case.suite}-{case.case_id}"),
                 job_ids,
@@ -620,7 +588,7 @@ def _integration_jobs(
                     target,
                     case.ranks,
                     selection.image,
-                    venv_name,
+                    _integration_venv(config, case.suite, case),
                     runner,
                 ),
                 tasks=(TestTask(
@@ -633,29 +601,27 @@ def _integration_jobs(
                     ),
                 ),),
             ))
-
-        for selected_case in selection.integration_cases:
-            if selected_case == "all" or selected_case in cases_by_id:
-                continue
-            issues.append(_issue(
-                f"profiles.{profile_name}[{selection.index}]"
-                f".integration_cases.{selected_case}",
-                f"unknown integration case {selected_case!r}",
-                "unknown-case",
-            ))
+        for case_id in selection.integration_cases:
+            if case_id != "all" and case_id not in known_cases:
+                issues.append(_issue(
+                    f"profiles.{profile_name}[{selection.index}]"
+                    f".integration_cases.{case_id}",
+                    f"unknown integration case {case_id!r}",
+                    "unknown-case",
+                ))
     return jobs
 
 
 def _create_test_jobs(
     config: CiConfig,
-    scope: _ResolvedScope,
+    selections: tuple[_Selection, ...],
     facts: CiFacts,
     profile_name: str,
 ) -> tuple[Job, ...]:
     issues: list[Diagnostic] = []
     jobs = [
-        *_pytest_jobs(config, facts, scope, profile_name, issues),
-        *_integration_jobs(config, facts, scope, profile_name, issues),
+        *_pytest_jobs(config, facts, selections, profile_name, issues),
+        *_integration_jobs(config, facts, selections, profile_name, issues),
     ]
     if issues:
         raise PlanError(issues)
@@ -679,24 +645,6 @@ def build_execution_plan(
     return replace(plan, plan_id=plan_digest(plan))
 
 
-def _apply_final_job_filter(
-    jobs: Iterable[Job],
-    job_filter: str,
-) -> tuple[Job, ...]:
-    source_jobs = tuple(jobs)
-    values = _values(job_filter)
-    if not values:
-        return source_jobs
-    wanted = set(values)
-    unknown = sorted(wanted - {job.id for job in source_jobs})
-    if unknown:
-        raise PlanError([
-            _issue(value, f"job {value!r} is not in the full plan", "unknown-job")
-            for value in unknown
-        ])
-    return tuple(job for job in source_jobs if job.id in wanted)
-
-
 def _git(root: Path, *args: str) -> str:
     result = subprocess.run(
         ["git", *args],
@@ -716,9 +664,9 @@ def source_for(
     sha: str = "",
 ) -> GitSource:
     return GitSource(
-        repository=repository or _git(root, "config", "--get", "remote.origin.url"),
-        git_ref=ref or _git(root, "rev-parse", "--abbrev-ref", "HEAD"),
-        commit_sha=sha or _git(root, "rev-parse", "HEAD"),
+        repository or _git(root, "config", "--get", "remote.origin.url"),
+        ref or _git(root, "rev-parse", "--abbrev-ref", "HEAD"),
+        sha or _git(root, "rev-parse", "HEAD"),
     )
 
 
@@ -729,7 +677,6 @@ def build_plan(
 ) -> ExecutionPlan:
     if options.change_mode not in CHANGE_MODES:
         raise ValueError(f"unknown change mode {options.change_mode!r}")
-    profile = _profile(config, options.ci_type)
     if options.change_mode != "code":
         return build_execution_plan(
             ci_type=options.ci_type,
@@ -737,13 +684,18 @@ def build_plan(
             git_source=options.git_source,
             jobs=(),
         )
-    scope = _resolve_scope(config, profile, options)
-    jobs = _create_test_jobs(config, scope, facts, options.ci_type)
+    selections = _select_profile_images(
+        config,
+        _profile(config, options.ci_type),
+        options.ci_type,
+        options.image_filter,
+        options.target_filter,
+    )
     return build_execution_plan(
         ci_type=options.ci_type,
         change_mode=options.change_mode,
         git_source=options.git_source,
-        jobs=_apply_final_job_filter(jobs, options.job_filter),
+        jobs=_create_test_jobs(config, selections, facts, options.ci_type),
     )
 
 
@@ -774,7 +726,6 @@ def planner_output_for(
     if values:
         return build_planner_output(errors=values)
     try:
-        plan = build_plan(config, facts, options)
+        return build_planner_output(plan=build_plan(config, facts, options))
     except PlanError as exc:
         return build_planner_output(errors=exc.issues)
-    return build_planner_output(plan=plan)

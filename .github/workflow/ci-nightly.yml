@@ -17,52 +17,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sync-aliases:
-    name: Sync aliases
-    runs-on: ubuntu-22.04-arm
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup-ci
-
-      - name: Log in to SWR
-        if: github.ref == 'refs/heads/main'
-        continue-on-error: true
-        env:
-          SWR_USER: ${{ secrets.SWR_USERNAME }}
-          SWR_PASS: ${{ secrets.SWR_PASSWORD }}
-          REGISTRY: ${{ vars.SWR_REGISTRY || 'swr.cn-north-12.myhuaweicloud.com' }}
-        run: |
-          set -euo pipefail
-          if [ -z "$SWR_USER" ] || [ -z "$SWR_PASS" ]; then
-            echo "::notice::SWR credentials are unavailable"
-            exit 0
-          fi
-          printf '%s' "$SWR_PASS" | \
-            docker login "$REGISTRY" -u "$SWR_USER" --password-stdin
-
-      - name: Sync aliases
-        if: github.ref == 'refs/heads/main'
-        continue-on-error: true
-        env:
-          SWR_USER: ${{ secrets.SWR_USERNAME }}
-          SWR_PASS: ${{ secrets.SWR_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "$SWR_USER" ] || [ -z "$SWR_PASS" ]; then
-            echo "::notice::alias sync skipped"
-            exit 0
-          fi
-          python3 -m scripts.ci image sync-aliases \
-            --images all \
-            --best-effort
-
   test-pipeline:
     name: Full tests
-    needs: sync-aliases
     uses: ./.github/workflows/ci-test-pipeline.yml
     with:
       ci_type: nightly
@@ -71,21 +27,16 @@ jobs:
 
   nightly-gate:
     name: nightly-gate
-    needs: [sync-aliases, test-pipeline]
+    needs: test-pipeline
     if: always()
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 5
     steps:
       - name: Check workflow result
         env:
-          SYNC_RESULT: ${{ needs.sync-aliases.result }}
           TEST_RESULT: ${{ needs.test-pipeline.result }}
         run: |
           set -euo pipefail
-          if [ "$SYNC_RESULT" != success ]; then
-            echo "::error::alias sync finished with result $SYNC_RESULT"
-            exit 1
-          fi
           if [ "$TEST_RESULT" != success ]; then
             echo "::error::nightly tests finished with result $TEST_RESULT"
             exit 1

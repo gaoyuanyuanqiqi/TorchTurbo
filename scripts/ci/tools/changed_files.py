@@ -3,13 +3,9 @@
 
 from __future__ import annotations
 
-import argparse
-import sys
 from enum import Enum
 from pathlib import PurePosixPath
 from typing import Iterable
-
-from .cli import read_lines
 
 DOC_DIRS = frozenset({"docs"})
 DOC_NAMES = frozenset({"LICENSE", "NOTICE"})
@@ -63,22 +59,3 @@ def classify_changes(paths: Iterable[str]) -> ChangeKind:
         return ChangeKind.IMAGE
     has_code = any(not is_docs_path(value) for value in values)
     return ChangeKind.CODE if has_code else ChangeKind.DOCS_ONLY
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Print one change kind for workflow consumption."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--changed-files", default="-",
-                        help="newline-separated changed paths; '-' reads stdin")
-    args = parser.parse_args(argv)
-    try:
-        paths = read_lines(args.changed_files)
-    except OSError as exc:
-        print(f"cannot read changed-file list: {exc}", file=sys.stderr)
-        return 2
-    print(classify_changes(paths).value)
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

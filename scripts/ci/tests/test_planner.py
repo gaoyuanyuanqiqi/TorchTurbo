@@ -13,7 +13,7 @@ from scripts.ci.contracts.planner_contract import (
     IntegrationSpec,
     PytestSpec,
 )
-from scripts.ci.execution.producer.cli import main
+from scripts.ci.cli import main
 from scripts.ci.execution.producer.config import (
     CiConfig,
     OverrideConfig,
@@ -356,18 +356,6 @@ def test_target_filter_slices_profile(
         job.runtime.image.image_id == "npu-a3-cann90"
         for job in npu.jobs
     )
-
-
-def test_job_filter_selects_one_job(
-    config: CiConfig,
-    facts: CiFacts,
-    source,
-) -> None:
-    job_id = "pytest-cpu-cpu-default-default"
-    plan = _build_plan(config, facts, source, job_filter=job_id)
-    assert [job.id for job in plan.jobs] == [job_id]
-    with pytest.raises(PlanError, match="not in the full plan"):
-        _build_plan(config, facts, source, job_filter="missing")
 
 
 def test_internal_scope_selects_images_and_targets(

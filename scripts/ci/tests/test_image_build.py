@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from scripts.ci.image import build_image as image_build
-from scripts.ci.image import cli as image_cli
 from scripts.ci.image.registry import (
     DOCKER_V2,
     Manifest,
@@ -106,13 +104,6 @@ def test_registry_rejects_repository_without_path() -> None:
         Registry("registry.example")
 
 
-def test_registry_promote_rejects_invalid_digest() -> None:
-    registry = Registry("registry.example/team/image")
-
-    with pytest.raises(RegistryError, match="sha256"):
-        registry.promote_to_alias("stable", "latest")
-
-
 def test_content_tag_uses_the_current_content_hash(repo_root: Path) -> None:
     spec = load_image(repo_root, "npu-a3-cann90")
     short_hash = spec.content_hash.removeprefix("sha256:")[:12]
@@ -182,75 +173,3 @@ def test_missing_content_image_is_built_and_verified(
     assert result.built is True
     assert result.image.digest == BUILT_DIGEST
     assert result.elapsed_seconds == 7
-
-
-def test_promote_requires_the_tested_content_image(
-    repo_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spec = load_image(repo_root, "npu-a3-cann90")
-    registry = FakeRegistry({
-        spec.content_tag: _manifest(spec.content_tag, BUILT_DIGEST),
-    })
-    monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
-    monkeypatch.setattr(image_build, "check_build_environment", lambda: None)
-
-    result = image_build.promote_image(repo_root, "npu-a3-cann90")
-
-    assert result.alias == spec.alias
-    assert registry.alias_updates == [(spec.alias, BUILT_DIGEST)]
-    assert result.image.ref == f"{spec.repository}@{BUILT_DIGEST}"
-
-
-def test_sync_alias_keeps_a_matching_alias(
-    repo_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spec = load_image(repo_root, "npu-a3-cann90")
-    registry = FakeRegistry({
-        spec.content_tag: _manifest(spec.content_tag, DIGEST),
-        spec.alias: _manifest(spec.alias, DIGEST),
-    })
-    monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
-
-    result = image_build.sync_alias(repo_root, "npu-a3-cann90")
-
-    assert result.alias == spec.alias
-    assert result.image.digest == DIGEST
-    assert registry.alias_updates == []
-
-
-def test_sync_alias_repairs_a_stale_alias(
-    repo_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spec = load_image(repo_root, "npu-a3-cann90")
-    stale = "sha256:" + "c" * 64
-    registry = FakeRegistry({
-        spec.content_tag: _manifest(spec.content_tag, BUILT_DIGEST),
-        spec.alias: _manifest(spec.alias, stale),
-    })
-    monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
-    monkeypatch.setattr(image_build, "check_build_environment", lambda: None)
-
-    result = image_build.sync_alias(repo_root, "npu-a3-cann90")
-
-    assert registry.alias_updates == [(spec.alias, BUILT_DIGEST)]
-    assert result.image.digest == BUILT_DIGEST
-
-
-def test_sync_aliases_best_effort_warns_without_failing(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(
-        image_cli,
-        "select_images",
-        lambda root, image_ids: [SimpleNamespace(image_id="npu-a3-cann90")],
-    )
-
-    def fail(root: Path, image_id: str):
-        raise RegistryError("registry unavailable")
-
-    monkeypatch.setattr(image_cli, "sync_alias", fail)
-
-    assert image_cli.main([
-        "sync-aliases", "--images", "all", "--best-effort",
-    ]) == 0
-    assert "registry unavailable" in capsys.readouterr().err

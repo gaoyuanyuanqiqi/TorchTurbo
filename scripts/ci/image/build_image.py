@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from ..contracts.image_contract import ImageBuildResult, ResolvedImage
 from .image_config import ImageSpec, load_image
-from .registry import Manifest, Registry, RegistryError, verify_manifest
+from .registry import Manifest, Registry, verify_manifest
 
 BUILD_LOG = Path("/tmp/build.log")
 _GIT_USER_AGENT_PATCH = (
@@ -221,41 +221,3 @@ def resolve_image(root: Path, image_id: str) -> ResolvedImage:
     """Resolve one logical image to an immutable image."""
     spec = load_image(root, image_id)
     return resolved_image_for_content_tag(spec, spec.content_tag)
-
-
-def promote_image(root: Path, image_id: str) -> ImageBuildResult:
-    """Move the stable publish alias to the tested content image."""
-    spec = load_image(root, image_id)
-    registry = Registry(spec.repository)
-    expected_digest = _resolved_image_from_manifest(
-        spec, registry.require_manifest(spec.content_tag)).digest
-    check_build_environment()
-    registry.promote_to_alias(spec.alias, expected_digest)
-    alias_image = _resolved_image_from_manifest(
-        spec,
-        registry.require_manifest(spec.alias),
-    )
-    if alias_image.digest != expected_digest:
-        raise RegistryError(
-            f"promote verification failed: {spec.alias}={alias_image.digest}, "
-            f"expected {expected_digest}"
-        )
-
-    return _image_outcome(spec, alias_image, built=False, alias=spec.alias)
-
-
-def sync_alias(root: Path, image_id: str) -> ImageBuildResult:
-    """Point the stable alias at the current content image when they differ."""
-    spec = load_image(root, image_id)
-    registry = Registry(spec.repository)
-    content_image = _resolved_image_from_manifest(
-        spec, registry.require_manifest(spec.content_tag)
-    )
-    alias_manifest = registry.find_manifest(spec.alias)
-    if alias_manifest is not None:
-        alias_image = _resolved_image_from_manifest(spec, alias_manifest)
-        if alias_image.digest == content_image.digest:
-            return _image_outcome(
-                spec, alias_image, built=False, alias=spec.alias
-            )
-    return promote_image(root, image_id)

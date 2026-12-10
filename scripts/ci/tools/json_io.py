@@ -18,14 +18,11 @@ class JsonDecodeError(ValueError):
 
 
 def canonical_json(value: object) -> str:
-    """Return deterministic JSON for hashing and artifact comparison."""
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def content_digest(value: object) -> str:
-    """Return a sha256 digest over deterministic JSON content."""
-    payload = canonical_json(value).encode("utf-8")
-    return "sha256:" + hashlib.sha256(payload).hexdigest()
+    return "sha256:" + hashlib.sha256(canonical_json(value).encode()).hexdigest()
 
 
 def read_json(path: Path) -> object:
@@ -35,14 +32,14 @@ def read_json(path: Path) -> object:
 def write_json(path: Path, value: object) -> None:
     """Write JSON atomically so readers never observe a partial artifact."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
     descriptor, temporary = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
     )
     temporary_path = Path(temporary)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-            output.write(payload)
+            json.dump(value, output, ensure_ascii=False, indent=2)
+            output.write("\n")
             output.flush()
             os.fsync(output.fileno())
         temporary_path.chmod(0o644)
@@ -53,7 +50,6 @@ def write_json(path: Path, value: object) -> None:
 
 
 def decode(cls: type, value: object, path: str = "value") -> Any:
-    """Decode JSON data into a dataclass using its runtime type annotations."""
     return _decode(cls, value, path)
 
 
@@ -67,20 +63,13 @@ def _hints(cls: type) -> dict[str, Any]:
 
 
 def _decode(tp: Any, value: Any, path: str) -> Any:
-    if tp is str:
-        if not isinstance(value, str):
-            _fail(path, "must be a string")
+    scalar = {str: "a string", int: "an integer", bool: "a boolean"}
+    if tp in scalar:
+        valid = isinstance(value, tp) and not (tp is int and isinstance(value, bool))
+        if not valid:
+            _fail(path, f"must be {scalar[tp]}")
         return value
-    if tp is int:
-        if not isinstance(value, int) or isinstance(value, bool):
-            _fail(path, "must be an integer")
-        return value
-    if tp is bool:
-        if not isinstance(value, bool):
-            _fail(path, "must be a boolean")
-        return value
-    origin = get_origin(tp)
-    args = get_args(tp)
+    origin, args = get_origin(tp), get_args(tp)
     if origin in (Union, types.UnionType):
         if value is None and type(None) in args:
             return None
@@ -94,10 +83,8 @@ def _decode(tp: Any, value: Any, path: str) -> Any:
         if not isinstance(value, list):
             _fail(path, "must be a list")
         item_type = args[0] if args else Any
-        return tuple(
-            _decode(item_type, item, f"{path}[{index}]")
-            for index, item in enumerate(value)
-        )
+        return tuple(_decode(item_type, item, f"{path}[{index}]")
+                     for index, item in enumerate(value))
     if origin is dict:
         if not isinstance(value, dict):
             _fail(path, "must be a mapping")
@@ -113,16 +100,15 @@ def _decode_dataclass(cls: type, value: Any, path: str) -> Any:
     cls_fields = fields(cls)
     allowed = {item.name for item in cls_fields}
     defaults = {
-        item.name for item in cls_fields
+        item.name
+        for item in cls_fields
         if item.default is not MISSING or item.default_factory is not MISSING
     }
-    missing = sorted(allowed - set(value) - defaults)
-    unknown = sorted(set(value) - allowed)
+    missing, unknown = sorted(allowed - set(value) - defaults), sorted(set(value) - allowed)
     if missing:
         _fail(path, f"is missing fields: {', '.join(missing)}")
     if unknown:
         _fail(path, f"has unknown fields: {', '.join(unknown)}")
-
     hints = _hints(cls)
     try:
         return cls(**{

@@ -11,10 +11,7 @@ CI_ROOT_ENV = "CI_ASSET_ROOT"
 DOWNLOAD_ENV = "CI_MODEL_DATASET_DOWNLOAD"
 SOURCES = {"local", "ci", "huggingface", "modelscope"}
 _TRUE_VALUES = {"1", "true", "yes", "on"}
-_MODEL_WEIGHTS = (
-    "model.safetensors.index.json",
-    "pytorch_model.bin.index.json",
-)
+_MODEL_WEIGHTS = ("model.safetensors.index.json", "pytorch_model.bin.index.json")
 
 
 class ModelDatasetError(ValueError):
@@ -22,7 +19,6 @@ class ModelDatasetError(ValueError):
 
 
 def allow_download_from_env(environ: Mapping[str, str] | None = None) -> bool:
-    """Return whether a job may download missing remote inputs."""
     values = os.environ if environ is None else environ
     override = values.get(DOWNLOAD_ENV)
     if override is not None:
@@ -41,39 +37,44 @@ def resolve_model_dataset_args(
     """Return a copy of ``args`` with model and dataset paths made local."""
     if framework not in {"swift", "llamafactory"}:
         raise ModelDatasetError(f"unsupported integration framework {framework!r}")
-    values = os.environ if environ is None else environ
+    env = os.environ if environ is None else environ
     resolved = copy.deepcopy(dict(args))
     evidence: list[dict[str, str]] = []
-
     fields = (
         ("model" if framework == "swift" else "model_name_or_path", "model"),
         ("tokenizer", "tokenizer"),
         ("dataset" if framework == "swift" else "dataset_dir", "dataset"),
     )
     for field, role in fields:
-        if field in resolved:
-            resolved[field] = _resolve_value(
-                resolved[field],
-                field=field,
-                role=role,
-                root=root,
-                allow_download=allow_download,
-                environ=values,
-                evidence=evidence,
-            )
+        if field not in resolved:
+            continue
+        resolved[field] = _resolve_value(
+            resolved[field],
+            field=field,
+            role=role,
+            root=root,
+            allow_download=allow_download,
+            env=env,
+            evidence=evidence,
+        )
     return resolved, tuple(evidence)
 
 
 def _resolve_value(
-    value: Any, *, field: str, role: str, root: Path,
-    allow_download: bool, environ: Mapping[str, str],
+    value: Any,
+    *,
+    field: str,
+    role: str,
+    root: Path,
+    allow_download: bool,
+    env: Mapping[str, str],
     evidence: list[dict[str, str]],
 ) -> Any:
     if value is None:
         return None
     if isinstance(value, Mapping):
+        candidates = _candidates(value, field)
         errors: list[str] = []
-        candidates = _candidate_specs(value, field=field)
         for index, candidate in enumerate(candidates):
             try:
                 path, source, revision = _resolve_spec(
@@ -82,19 +83,18 @@ def _resolve_value(
                     role=role,
                     root=root,
                     allow_download=allow_download,
-                    environ=environ,
+                    env=env,
                 )
                 _validate(path, role=role, spec=candidate, field=field)
             except ModelDatasetError as exc:
                 errors.append(str(exc))
                 continue
-            evidence.append({
-                "field": field,
-                "source": source,
-                "path": str(path),
-                **({"revision": revision} if revision else {}),
-                **({"fallback": "true"} if index else {}),
-            })
+            item = {"field": field, "source": source, "path": str(path)}
+            if revision:
+                item["revision"] = revision
+            if index:
+                item["fallback"] = "true"
+            evidence.append(item)
             return str(path)
         raise ModelDatasetError(
             f"{field}: all configured sources failed: " + " | ".join(errors)
@@ -107,7 +107,7 @@ def _resolve_value(
                 role=role,
                 root=root,
                 allow_download=allow_download,
-                environ=environ,
+                env=env,
                 evidence=evidence,
             )
             for index, item in enumerate(value)
@@ -122,7 +122,7 @@ def _resolve_value(
     )
 
 
-def _candidate_specs(spec: Mapping[str, Any], *, field: str) -> list[Mapping[str, Any]]:
+def _candidates(spec: Mapping[str, Any], field: str) -> list[Mapping[str, Any]]:
     primary = dict(spec)
     fallback = primary.pop("fallback", None)
     if fallback is None:
@@ -135,41 +135,58 @@ def _candidate_specs(spec: Mapping[str, Any], *, field: str) -> list[Mapping[str
 
 
 def _resolve_spec(
-    spec: Mapping[str, Any], *, field: str, role: str, root: Path,
-    allow_download: bool, environ: Mapping[str, str],
+    spec: Mapping[str, Any],
+    *,
+    field: str,
+    role: str,
+    root: Path,
+    allow_download: bool,
+    env: Mapping[str, str],
 ) -> tuple[Path, str, str | None]:
-    raw_source = spec.get("source")
-    if not isinstance(raw_source, str) or not raw_source:
+    source = spec.get("source")
+    if not isinstance(source, str) or not source:
         raise ModelDatasetError(f"{field}.source is required")
-    source = raw_source.lower()
+    source = source.lower()
     if source not in SOURCES:
         raise ModelDatasetError(
-            f"{field}.source must be one of {sorted(SOURCES)}; got {raw_source!r}"
+            f"{field}.source must be one of {sorted(SOURCES)}; got {source!r}"
         )
     if source == "local":
-        raw_path = spec.get("path")
-        if not isinstance(raw_path, str) or not raw_path:
+        raw = spec.get("path")
+        if not isinstance(raw, str) or not raw:
             raise ModelDatasetError(f"{field}.path is required for source=local")
-        path = _local_path(raw_path, root=root, field=field)
-    elif source == "ci":
-        path = _ci_path(spec, field=field, environ=environ)
-    elif source == "huggingface":
-        path = _huggingface_path(
-            spec,
-            field=field,
+        return _local_path(raw, root=root, field=field), source, None
+    if source == "ci":
+        raw_root = env.get(CI_ROOT_ENV)
+        if not raw_root:
+            raise ModelDatasetError(f"{field}: {CI_ROOT_ENV} is required for source=ci")
+        name = spec.get("name")
+        if not isinstance(name, str) or not name:
+            raise ModelDatasetError(f"{field}.name is required for source=ci")
+        relative = Path(name)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ModelDatasetError(f"{field}.name must stay below {CI_ROOT_ENV}")
+        return _local_path(str(Path(raw_root).expanduser().resolve() / relative),
+                           root=root, field=field), source, _revision(spec, field)
+    repo, revision, filename = _remote_args(spec, field)
+    if source == "huggingface":
+        path = _huggingface(
+            repo,
+            revision,
+            filename,
             role=role,
             allow_download=allow_download,
-            environ=environ,
+            env=env,
         )
     else:
-        path = _modelscope_path(
-            spec,
-            field=field,
+        path = _modelscope(
+            repo,
+            revision,
+            filename,
             role=role,
             allow_download=allow_download,
-            environ=environ,
+            env=env,
         )
-    revision = None if source == "local" else _revision(spec, field)
     return path, source, revision
 
 
@@ -183,71 +200,37 @@ def _local_path(value: str, *, root: Path, field: str) -> Path:
         raise ModelDatasetError(f"{field}: path does not exist: {path}") from exc
 
 
-def _ci_path(
-    spec: Mapping[str, Any], *, field: str, environ: Mapping[str, str]
-) -> Path:
-    raw_root = environ.get(CI_ROOT_ENV)
-    if not raw_root:
-        raise ModelDatasetError(f"{field}: {CI_ROOT_ENV} is required for source=ci")
-    root = Path(raw_root).expanduser().resolve()
-    raw_name = spec.get("name")
-    if not isinstance(raw_name, str) or not raw_name:
-        raise ModelDatasetError(f"{field}.name is required for source=ci")
-    relative = Path(raw_name)
-    if relative.is_absolute() or ".." in relative.parts:
-        raise ModelDatasetError(f"{field}.name must stay below {CI_ROOT_ENV}: {raw_name!r}")
-    return _local_path(str(root / relative), root=root, field=field)
-
-
 def _revision(spec: Mapping[str, Any], field: str) -> str | None:
-    revision = spec.get("revision")
-    if revision is None:
-        return None
-    if not isinstance(revision, str) or not revision:
+    value = spec.get("revision")
+    if value is not None and (not isinstance(value, str) or not value):
         raise ModelDatasetError(f"{field}.revision must be a non-empty string")
-    return revision
+    return value
 
 
-def _remote_args(spec: Mapping[str, Any], *, field: str) -> tuple[str, str, str | None]:
+def _remote_args(
+    spec: Mapping[str, Any], field: str
+) -> tuple[str, str, str | None]:
     repo = spec.get("repo")
     if not isinstance(repo, str) or not repo:
         raise ModelDatasetError(f"{field}.repo is required")
     revision = _revision(spec, field)
     if revision is None:
         raise ModelDatasetError(f"{field}.revision is required for a remote source")
-    raw_file = spec.get("file")
-    if raw_file is not None and (not isinstance(raw_file, str) or not raw_file):
+    filename = spec.get("file")
+    if filename is not None and (not isinstance(filename, str) or not filename):
         raise ModelDatasetError(f"{field}.file must be a non-empty string")
-    return repo, revision, raw_file
+    return repo, revision, filename
 
 
-def _remote_file(result: Path, *, filename: str | None, field: str, repo: str) -> Path:
-    if filename is None:
-        return result
-    candidate = result / filename
-    if candidate.is_file():
-        return candidate
-    if result.is_file():
-        return result
-    raise ModelDatasetError(f"{field}: {filename!r} is absent from {repo!r}")
-
-
-def _remote_error(
-    field: str, provider: str, repo: str, revision: str,
-    allow_download: bool, exc: Exception,
-) -> ModelDatasetError:
-    mode = "download" if allow_download else "cache"
-    return ModelDatasetError(
-        f"{field}: cannot resolve {provider} {repo!r}@{revision} "
-        f"from {mode}: {exc}"
-    )
-
-
-def _huggingface_path(
-    spec: Mapping[str, Any], *, field: str, role: str,
-    allow_download: bool, environ: Mapping[str, str],
+def _huggingface(
+    repo: str,
+    revision: str,
+    filename: str | None,
+    *,
+    role: str,
+    allow_download: bool,
+    env: Mapping[str, str],
 ) -> Path:
-    repo, revision, filename = _remote_args(spec, field=field)
     repo_type = "dataset" if role == "dataset" else "model"
     try:
         from huggingface_hub import snapshot_download
@@ -256,30 +239,33 @@ def _huggingface_path(
             repo_id=repo,
             repo_type=repo_type,
             revision=revision,
-            cache_dir=environ.get("HF_HUB_CACHE") or None,
+            cache_dir=env.get("HF_HUB_CACHE") or None,
             allow_patterns=[filename] if filename else None,
             local_files_only=not allow_download,
         ))
-    except Exception as exc:  # noqa: BLE001 - add input context to provider errors
-        raise _remote_error(
-            field, f"Hugging Face {repo_type}", repo, revision, allow_download, exc
+    except Exception as exc:  # noqa: BLE001 - add provider context
+        raise ModelDatasetError(
+            f"cannot resolve Hugging Face {repo!r}@{revision}: {exc}"
         ) from exc
-    return _remote_file(result, filename=filename, field=field, repo=repo)
+    return _remote_file(result, filename, repo)
 
 
-def _modelscope_path(
-    spec: Mapping[str, Any], *, field: str, role: str,
-    allow_download: bool, environ: Mapping[str, str],
+def _modelscope(
+    repo: str,
+    revision: str,
+    filename: str | None,
+    *,
+    role: str,
+    allow_download: bool,
+    env: Mapping[str, str],
 ) -> Path:
-    repo, revision, filename = _remote_args(spec, field=field)
     kwargs: dict[str, Any] = {
         "model_id": repo,
         "revision": revision,
         "local_files_only": not allow_download,
     }
-    cache_dir = environ.get("MODELSCOPE_CACHE")
-    if cache_dir:
-        kwargs["cache_dir"] = cache_dir
+    if env.get("MODELSCOPE_CACHE"):
+        kwargs["cache_dir"] = env["MODELSCOPE_CACHE"]
     if role == "dataset":
         kwargs["repo_type"] = "dataset"
     if filename:
@@ -288,36 +274,46 @@ def _modelscope_path(
         from modelscope import snapshot_download
 
         result = Path(snapshot_download(**kwargs))
-    except Exception as exc:  # noqa: BLE001 - add input context to provider errors
-        raise _remote_error(
-            field, "ModelScope", repo, revision, allow_download, exc
+    except Exception as exc:  # noqa: BLE001 - add provider context
+        raise ModelDatasetError(
+            f"cannot resolve ModelScope {repo!r}@{revision}: {exc}"
         ) from exc
-    return _remote_file(result, filename=filename, field=field, repo=repo)
+    return _remote_file(result, filename, repo)
+
+
+def _remote_file(result: Path, filename: str | None, repo: str) -> Path:
+    if filename is None:
+        return result
+    candidate = result / filename
+    if candidate.is_file():
+        return candidate
+    if result.is_file():
+        return result
+    raise ModelDatasetError(f"file {filename!r} is absent from {repo!r}")
 
 
 def _validate(path: Path, *, role: str, spec: Mapping[str, Any], field: str) -> None:
-    if role == "model":
-        _validate_model(path, spec=spec, field=field)
-    elif role == "tokenizer":
+    if role == "dataset":
+        if not path.exists():
+            raise ModelDatasetError(f"{field}: dataset does not exist: {path}")
+        return
+    if role == "tokenizer":
         if not path.is_dir():
             raise ModelDatasetError(f"{field}: tokenizer must be a directory: {path}")
-    elif not path.exists():
-        raise ModelDatasetError(f"{field}: dataset does not exist: {path}")
-
-
-def _validate_model(path: Path, *, spec: Mapping[str, Any], field: str) -> None:
+        return
     if not path.is_dir():
         raise ModelDatasetError(f"{field}: model must be a directory: {path}")
     required = spec.get("required_files")
     if required is not None:
         names = [required] if isinstance(required, str) else required
-        if not isinstance(names, list) or not all(
-            isinstance(item, str) and item for item in names
-        ):
+        if not isinstance(names, list) or not all(isinstance(item, str) and item
+                                                   for item in names):
             raise ModelDatasetError(f"{field}.required_files must be a list of paths")
         missing = [path / name for name in names if not (path / name).is_file()]
         if missing:
-            raise ModelDatasetError(f"{field}: required model file is missing: {missing[0]}")
+            raise ModelDatasetError(
+                f"{field}: required model file is missing: {missing[0]}"
+            )
         return
     if not (path / "config.json").is_file():
         raise ModelDatasetError(f"{field}: config.json is missing from {path}")

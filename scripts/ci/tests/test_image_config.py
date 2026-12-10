@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.ci.image.cli import main
+from scripts.ci.cli import main
 from scripts.ci.image.image_config import (
     ImageError,
     RuntimeImage,
@@ -199,7 +199,7 @@ def test_named_image_selection_and_cli_matrix(tmp_path: Path) -> None:
     output = tmp_path / "matrix.json"
     github_output = tmp_path / "github-output"
     assert main([
-        "plan",
+        "image", "plan",
         "--root", str(tmp_path),
         "--images", "all",
         "--output", str(output),

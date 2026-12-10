@@ -5,8 +5,8 @@ from pathlib import Path
 from scripts.ci.tools.changed_files import (
     ChangeKind,
     classify_changes,
-    main,
 )
+from scripts.ci.cli import main
 
 
 def test_classify_changes_uses_image_code_docs_priority() -> None:
@@ -42,12 +42,12 @@ def test_classify_changes_uses_image_code_docs_priority() -> None:
 def test_cli_reads_changed_files(tmp_path: Path, capsys) -> None:
     changed = tmp_path / "changed.txt"
     changed.write_text("docs/design.md\nREADME.md\n", encoding="utf-8")
-    assert main(["--changed-files", str(changed)]) == 0
+    assert main(["classify", "--changed-files", str(changed)]) == 0
     assert capsys.readouterr().out.strip() == "docs_only"
 
 
 def test_cli_missing_file_fails_closed(tmp_path: Path, capsys) -> None:
-    assert main(["--changed-files", str(tmp_path / "missing.txt")]) == 2
+    assert main(["classify", "--changed-files", str(tmp_path / "missing.txt")]) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "cannot read changed-file list" in captured.err

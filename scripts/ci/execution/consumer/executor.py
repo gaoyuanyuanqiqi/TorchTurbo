@@ -49,13 +49,7 @@ def _task_result(
     evidence: TaskEvidence | None = None,
     failure: Failure | None = None,
 ) -> TaskResult:
-    return TaskResult(
-        id=task.id,
-        status=status,
-        exit_code=exit_code,
-        evidence=evidence,
-        failure=failure,
-    )
+    return TaskResult(task.id, status, exit_code, evidence, failure)
 
 
 def _job_result(
@@ -69,16 +63,8 @@ def _job_result(
     artifact_paths: dict[str, str] | None = None,
 ) -> JobResult:
     return JobResult(
-        schema_version=SCHEMA_VERSION,
-        plan_id=plan.plan_id,
-        job_id=job.id,
-        kind=job.kind,
-        status=status,
-        duration_seconds=duration_seconds,
-        runtime=job.runtime,
-        tasks=tasks,
-        failure=failure,
-        artifact_paths=artifact_paths or {},
+        SCHEMA_VERSION, plan.plan_id, job.id, job.kind, status, duration_seconds,
+        job.runtime, tasks, failure, artifact_paths or {},
     )
 
 
@@ -89,14 +75,8 @@ def _provisional_result(
     log_path: Path,
 ) -> JobResult:
     return _job_result(
-        plan,
-        job,
-        status="infra_error",
-        duration_seconds=0,
-        failure=Failure(
-            code="executor-incomplete",
-            message="executor did not finalize JobResult",
-        ),
+        plan, job, status="infra_error", duration_seconds=0,
+        failure=Failure("executor-incomplete", "executor did not finalize JobResult"),
         artifact_paths={"log": log_path.name} if log_path.is_file() else {},
     )
 
@@ -133,9 +113,7 @@ def _probe_environment(
 ) -> tuple[int, bool]:
     return run_stream(
         probe_command(venv.python, job.runtime.device),
-        cwd=root,
-        environment=venv.environment(),
-        log_path=log_path,
+        cwd=root, environment=venv.environment(), log_path=log_path,
         timeout_seconds=timeout_seconds,
     )
 
@@ -150,19 +128,14 @@ def _prepare_environment(
 ) -> tuple[Venv | None, str, Failure | None]:
     """Install the planned venv and probe the planned runtime."""
     try:
-        manager = VenvManager(
+        venv = VenvManager(
             root, venv_root, job.runtime.device, log_path, job.runtime.venv
-        )
-        venv = manager.ensure()
+        ).ensure()
         probe_limit, probe_limited = timeout_budget(deadline, PROBE_TIMEOUT_SECONDS)
         if probe_limit == 0:
             return venv, "failed", _job_timeout_failure(job)
         probe_rc, probe_timeout = _probe_environment(
-            venv,
-            job,
-            root=root,
-            log_path=log_path,
-            timeout_seconds=probe_limit,
+            venv, job, root=root, log_path=log_path, timeout_seconds=probe_limit
         )
         if probe_rc == 0:
             return venv, "passed", None
@@ -190,20 +163,10 @@ def _task_command(
 ) -> tuple[list[str], dict[str, str], Path | None]:
     if isinstance(task.spec, PytestSpec):
         junit = pytest_job.report_path(output_dir, index)
-        return (
-            pytest_job.command(venv, task.spec, junit),
-            venv.environment(),
-            junit,
-        )
+        return pytest_job.command(venv, task.spec, junit), venv.environment(), junit
     if isinstance(task.spec, IntegrationSpec):
         return (
-            integration_job.command(
-                venv,
-                task.spec,
-                job,
-                root=root,
-                output_dir=output_dir,
-            ),
+            integration_job.command(venv, task.spec, job, root=root, output_dir=output_dir),
             venv.environment(),
             None,
         )
@@ -216,9 +179,9 @@ def _task_failure(
     exit_code: int,
     timed_out: bool,
 ) -> Failure:
-    if timed_out:
-        return _job_timeout_failure(job)
-    return Failure(code="task-failed", message=f"task exited with code {exit_code}")
+    return _job_timeout_failure(job) if timed_out else Failure(
+        "task-failed", f"task exited with code {exit_code}"
+    )
 
 
 def _execute_tasks(
@@ -230,7 +193,7 @@ def _execute_tasks(
     log_path: Path,
     deadline: float,
 ) -> tuple[str, list[TaskResult], list[Path]]:
-    status: str = "passed"
+    status = "passed"
     results: list[TaskResult] = []
     junit_paths: list[Path] = []
     for index, task in enumerate(job.tasks):
@@ -251,63 +214,42 @@ def _execute_tasks(
             if junit is not None:
                 junit_paths.append(junit)
             exit_code, timed_out = run_stream(
-                command,
-                cwd=root,
-                environment=environment,
-                log_path=log_path,
-                timeout_seconds=limit,
+                command, cwd=root, environment=environment,
+                log_path=log_path, timeout_seconds=limit,
             )
             if exit_code != 0:
                 task_status = "failed"
-                task_failure = _task_failure(
-                    job,
-                    exit_code=exit_code,
-                    timed_out=timed_out,
-                )
+                task_failure = _task_failure(job, exit_code=exit_code, timed_out=timed_out)
         except KeyboardInterrupt:
             task_status, exit_code = "cancelled", 130
             task_failure = Failure(code="cancelled", message="cancelled")
         except Exception as exc:  # noqa: BLE001 - report task infrastructure failure
             task_status, exit_code = "infra_error", 2
-            task_failure = Failure(
-                code="task-setup",
-                message=f"{type(exc).__name__}: {exc}",
-            )
+            task_failure = Failure("task-setup", f"{type(exc).__name__}: {exc}")
         evidence = pytest_job.evidence(junit) if junit is not None and junit.is_file() else None
-        results.append(_task_result(
-            task, task_status, exit_code, evidence=evidence, failure=task_failure
-        ))
+        results.append(_task_result(task, task_status, exit_code, evidence=evidence, failure=task_failure))
         if task_status != "passed":
             status = task_status
             elapsed = int(time.monotonic() - task_started)
-            print(f"task {task.id} finished in {elapsed}s with status={task_status}",
-                  flush=True)
+            print(f"task {task.id} finished in {elapsed}s with status={task_status}", flush=True)
             break
     return status, results, junit_paths
 
 
 def _job_timeout_failure(job: Job) -> Failure:
-    return Failure(
-        code="job-timeout",
-        message=f"job budget exhausted after {job.timeout_minutes} minutes",
-    )
+    return Failure("job-timeout", f"job budget exhausted after {job.timeout_minutes} minutes")
 
 
 def _write_versions(venv: Venv, output: Path, root: Path) -> None:
     code = (
         "import importlib.metadata as m\n"
-        "for name in ('torch', 'transformers', 'peft', 'numpy', "
-        "'llamafactory', 'swift'):\n"
-        "    try: print(f'{name} = {m.version(name)}')\n"
+        "for n in ('torch','transformers','peft','numpy','llamafactory','swift'):\n"
+        "    try: print(f'{n} = {m.version(n)}')\n"
         "    except m.PackageNotFoundError: pass\n"
     )
     result = subprocess.run(
         [str(venv.python), "-c", code],
-        cwd=root,
-        env=venv.environment(),
-        capture_output=True,
-        text=True,
-        check=False,
+        cwd=root, env=venv.environment(), capture_output=True, text=True, check=False,
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(result.stdout.strip() + "\n", encoding="utf-8")
@@ -339,20 +281,12 @@ def execute_job(
     junit_paths: list[Path] = []
 
     venv, status, failure = _prepare_environment(
-        job,
-        root=root,
-        venv_root=venv_root,
-        log_path=log_path,
-        deadline=deadline,
+        job, root=root, venv_root=venv_root, log_path=log_path, deadline=deadline
     )
     if status == "passed" and venv is not None:
         status, task_results, junit_paths = _execute_tasks(
-            venv,
-            job,
-            root=root,
-            output_dir=output_dir,
-            log_path=log_path,
-            deadline=deadline,
+            venv, job, root=root, output_dir=output_dir,
+            log_path=log_path, deadline=deadline,
         )
     if venv is not None and job.runtime.device == "npu":
         cleanup_environment(log_path)

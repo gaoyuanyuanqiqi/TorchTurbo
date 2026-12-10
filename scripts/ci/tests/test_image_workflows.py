@@ -105,7 +105,6 @@ def test_image_workflows_use_the_unified_cli(repo_root: Path) -> None:
     assert "python3 -m scripts.ci classify" in runs
     assert "python3 -m scripts.ci image plan" in runs
     assert "python3 -m scripts.ci image build" in runs
-    assert "python3 -m scripts.ci image sync-aliases" in runs
     assert "scripts.ci.tools.changed_files" not in runs
     assert "scripts.ci.image.cli" not in runs
 

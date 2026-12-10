@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Derive test facts from pytest markers and integration suite case catalogs."""
+"""Derive pytest and integration test facts from repository content."""
 
 from __future__ import annotations
 
@@ -69,14 +68,11 @@ def _collect_pytest_path_metadata(
         return None, None, None
     if len(parts) < 2:
         return None, None, None
-
     directory = parts[0]
     if directory == "adapters" and len(parts) >= 3:
         return directory, parts[1], None
-
     if directory == "models" and len(parts) >= 3:
         return directory, None, parts[1]
-
     return directory, None, None
 
 
@@ -112,7 +108,8 @@ def _collect_pytest_functions(
     module: ast.Module,
 ) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
     return [
-        node for node in ast.walk(module)
+        node
+        for node in ast.walk(module)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         and node.name.startswith("test")
     ]
@@ -131,7 +128,13 @@ class _PytestRankVisitor(ast.NodeVisitor):
         return visitor.rank
 
     def visit_Call(self, node: ast.Call) -> None:
-        name = self._call_name(node.func)
+        name = (
+            node.func.attr
+            if isinstance(node.func, ast.Attribute)
+            else node.func.id
+            if isinstance(node.func, ast.Name)
+            else ""
+        )
         if name == "parametrize" and len(node.args) >= 2:
             self.rank = max(self.rank, self._parametrized_rank(node))
         elif name == "require_npus":
@@ -142,22 +145,16 @@ class _PytestRankVisitor(ast.NodeVisitor):
             keyword = "world_size" if name == "init_process_group" else "nprocs"
             size = next(
                 (
-                    keyword_node.value.value
-                    for keyword_node in node.keywords
-                    if keyword_node.arg == keyword
-                    and isinstance(keyword_node.value, ast.Constant)
-                    and isinstance(keyword_node.value.value, int)
+                    item.value.value
+                    for item in node.keywords
+                    if item.arg == keyword
+                    and isinstance(item.value, ast.Constant)
+                    and isinstance(item.value.value, int)
                 ),
                 None,
             )
             self.rank = max(self.rank, size if isinstance(size, int) else 2)
         self.generic_visit(node)
-
-    @staticmethod
-    def _call_name(func: ast.expr) -> str:
-        if isinstance(func, ast.Attribute):
-            return func.attr
-        return func.id if isinstance(func, ast.Name) else ""
 
     @staticmethod
     def _parametrized_rank(call: ast.Call) -> int:
@@ -168,10 +165,13 @@ class _PytestRankVisitor(ast.NodeVisitor):
             return 1
         if isinstance(parameters, str):
             parameters = [part.strip() for part in parameters.split(",")]
-        if not isinstance(parameters, (list, tuple)) or not isinstance(values, (list, tuple)):
+        if not isinstance(parameters, (list, tuple)) or not isinstance(
+            values, (list, tuple)
+        ):
             return 1
         indexes = [
-            index for index, name in enumerate(parameters)
+            index
+            for index, name in enumerate(parameters)
             if isinstance(name, str) and name in RANK_PARAMETERS
         ]
         required = 1
@@ -187,10 +187,8 @@ def _collect_pytest_device_ranks(
     tests: list[ast.FunctionDef | ast.AsyncFunctionDef],
     module: ast.Module,
 ) -> Mapping[str, int]:
-    """Aggregate per-test rank requirements by device."""
     module_markers = _collect_pytest_module_markers(module)
     ranks: dict[str, int] = {}
-
     for test in tests:
         markers = set(module_markers)
         for decorator in test.decorator_list:
@@ -202,46 +200,40 @@ def _collect_pytest_device_ranks(
         rank = max(_PytestRankVisitor.collect(test), 2 if multi else 1)
         for device in devices:
             ranks[device] = max(ranks.get(device, 1), rank)
-
-    return {device: ranks[device] for device in sorted(ranks)}
+    return dict(sorted(ranks.items()))
 
 
 def _collect_pytest_facts(root: Path) -> tuple[list[PytestFact], list[Diagnostic]]:
     facts: list[PytestFact] = []
     issues: list[Diagnostic] = []
     for path in sorted((root / PYTEST_ROOT).rglob("test_*.py")):
-        relative_path = path.relative_to(root).as_posix()
+        relative = path.relative_to(root).as_posix()
         try:
-            ast_tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+            module = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
         except (OSError, SyntaxError) as exc:
-            issues.append(_issue(relative_path, f"cannot parse test file: {exc}"))
+            issues.append(_issue(relative, f"cannot parse test file: {exc}"))
             continue
-
-        test_functions = _collect_pytest_functions(ast_tree)
-        if not test_functions:
+        tests = _collect_pytest_functions(module)
+        if not tests:
             continue
-
-        directory, framework, model_type = _collect_pytest_path_metadata(relative_path)
+        directory, framework, model_type = _collect_pytest_path_metadata(relative)
         facts.append(PytestFact(
-            path=relative_path,
+            path=relative,
             directory=directory,
             framework=framework,
             model_type=model_type,
-            ranks_by_device=_collect_pytest_device_ranks(test_functions, ast_tree),
+            ranks_by_device=_collect_pytest_device_ranks(tests, module),
         ))
     return facts, issues
 
 
 def _load_integration_suite_cases(
-    root: Path, suite_name: str
+    root: Path, suite: str
 ) -> tuple[list[Any] | None, Diagnostic | None]:
-    """Execute the integration runner and return one suite's case catalog."""
-    runner_path = INTEGRATION_RUNNER_SCRIPT
-
     def error(message: str) -> tuple[None, Diagnostic]:
         return None, _issue(
-            runner_path,
-            f"integration suite {suite_name!r} case catalog {message}",
+            INTEGRATION_RUNNER_SCRIPT,
+            f"integration suite {suite!r} case catalog {message}",
             "integration-case-catalog",
         )
 
@@ -249,8 +241,8 @@ def _load_integration_suite_cases(
         process = subprocess.run(
             [
                 sys.executable,
-                str(root / runner_path),
-                "--suite", suite_name,
+                str(root / INTEGRATION_RUNNER_SCRIPT),
+                "--suite", suite,
                 "--list-cases",
                 "--json",
             ],
@@ -261,121 +253,89 @@ def _load_integration_suite_cases(
     except OSError as exc:
         return error(f"cannot start: {exc}")
     if process.returncode:
-        detail = (process.stderr or process.stdout).strip()
-        return error(f"failed with rc={process.returncode}: {detail}")
+        return error(
+            f"failed with rc={process.returncode}: "
+            f"{(process.stderr or process.stdout).strip()}"
+        )
     try:
-        case_catalog = json.loads(process.stdout)
+        catalog = json.loads(process.stdout)
     except ValueError as exc:
         return error(f"is not JSON: {exc}")
-    if not isinstance(case_catalog, dict):
+    if not isinstance(catalog, dict):
         return error("must be a mapping")
-    raw_cases = case_catalog.get("cases")
-    if not isinstance(raw_cases, list):
-        return error("cases must be a list")
-    return raw_cases, None
+    cases = catalog.get("cases")
+    return (cases, None) if isinstance(cases, list) else error("cases must be a list")
 
 
 def _build_integration_case_fact(
-    root: Path,
-    suite_name: str,
-    raw_case: Any,
-    index: int,
+    root: Path, suite: str, raw: Any, index: int
 ) -> tuple[IntegrationFact | None, list[Diagnostic]]:
-    """Validate one catalog case and convert it into an IntegrationFact."""
-    case_location = f"integration/{suite_name}/cases[{index}]"
-    if not isinstance(raw_case, dict):
-        return None, [_issue(case_location, "case must be a mapping")]
-
-    case_id = raw_case.get("case_id")
+    where = f"integration/{suite}/cases[{index}]"
+    if not isinstance(raw, dict):
+        return None, [_issue(where, "case must be a mapping")]
+    case_id = raw.get("case_id")
     if not isinstance(case_id, str) or not case_id:
-        return None, [_issue(
-            f"{case_location}.case_id", "case_id is required"
-        )]
-    model_type = raw_case.get("model_type")
+        return None, [_issue(f"{where}.case_id", "case_id is required")]
+    model_type = raw.get("model_type")
     if not isinstance(model_type, str) or not model_type:
-        return None, [_issue(
-            f"{case_location}.model_type", "model_type is required"
-        )]
-
-    diagnostics: list[Diagnostic] = []
-    ranks = raw_case.get("ranks")
+        return None, [_issue(f"{where}.model_type", "model_type is required")]
+    issues: list[Diagnostic] = []
+    ranks = raw.get("ranks")
     if not isinstance(ranks, int) or isinstance(ranks, bool) or ranks < 1:
-        diagnostics.append(_issue(
-            f"{case_location}.ranks", "ranks must be an integer >= 1"
-        ))
+        issues.append(_issue(f"{where}.ranks", "ranks must be an integer >= 1"))
         ranks = 1
-
-    compares_results = raw_case.get("compare") is True
-    if not compares_results:
-        diagnostics.append(_issue(
-            f"{case_location}.compare", "CI integration cases must compare"
+    compare = raw.get("compare") is True
+    if not compare:
+        issues.append(_issue(f"{where}.compare", "CI integration cases must compare"))
+    if raw.get("update_golden") is not False:
+        issues.append(_issue(
+            f"{where}.update_golden", "CI must not update golden values"
         ))
-    if raw_case.get("update_golden") is not False:
-        diagnostics.append(_issue(
-            f"{case_location}.update_golden",
-            "CI must not update golden values",
-        ))
-
-    if compares_results:
-        golden_path = raw_case.get("golden")
-        if not isinstance(golden_path, str) or not (root / golden_path).is_file():
-            diagnostics.append(_issue(
-                f"{case_location}.golden", "golden file is missing"
-            ))
-
+    if compare:
+        golden = raw.get("golden")
+        if not isinstance(golden, str) or not (root / golden).is_file():
+            issues.append(_issue(f"{where}.golden", "golden file is missing"))
     return IntegrationFact(
-        suite=suite_name,
+        suite=suite,
         case_id=case_id,
         model_type=model_type,
-        framework=str(raw_case.get("framework") or ""),
-        device=str(raw_case.get("device") or ""),
+        framework=str(raw.get("framework") or ""),
+        device=str(raw.get("device") or ""),
         ranks=ranks,
-    ), diagnostics
+    ), issues
 
 
 def _collect_integration_facts(
     root: Path,
 ) -> tuple[list[IntegrationFact], list[Diagnostic]]:
-    """Discover integration suites and load their case catalogs."""
-    suite_paths = sorted(
-        (root / INTEGRATION_SUITE_DIRECTORY).glob("*_suite.py")
-    )
     facts: list[IntegrationFact] = []
-    diagnostics: list[Diagnostic] = []
-    for suite_path in suite_paths:
-        suite_name = suite_path.stem
-        raw_cases, catalog_diagnostic = _load_integration_suite_cases(
-            root, suite_name
-        )
-        if catalog_diagnostic is not None:
-            diagnostics.append(catalog_diagnostic)
+    issues: list[Diagnostic] = []
+    for path in sorted((root / INTEGRATION_SUITE_DIRECTORY).glob("*_suite.py")):
+        suite = path.stem
+        cases, catalog_issue = _load_integration_suite_cases(root, suite)
+        if catalog_issue is not None:
+            issues.append(catalog_issue)
             continue
-        assert raw_cases is not None
-
-        for index, raw_case in enumerate(raw_cases):
-            case_fact, case_diagnostics = _build_integration_case_fact(
-                root,
-                suite_name,
-                raw_case,
-                index,
-            )
-            diagnostics.extend(case_diagnostics)
-            if case_fact is not None:
-                facts.append(case_fact)
-    return facts, diagnostics
+        assert cases is not None
+        for index, raw in enumerate(cases):
+            fact, case_issues = _build_integration_case_fact(root, suite, raw, index)
+            issues.extend(case_issues)
+            if fact is not None:
+                facts.append(fact)
+    return facts, issues
 
 
 def load_facts(root: Path) -> CiFacts:
-    """Load pytest and integration facts from repository content."""
-    pytest, pytest_issues = _collect_pytest_facts(root)
+    """Load pytest and integration facts."""
+    pytest_facts, pytest_issues = _collect_pytest_facts(root)
     integration, integration_issues = _collect_integration_facts(root)
     issues = [*pytest_issues, *integration_issues]
-    if not pytest:
+    if not pytest_facts:
         issues.append(_issue(PYTEST_ROOT.as_posix(), "no pytest facts found"))
     if issues:
         raise FactsError(issues)
     return CiFacts(
-        pytest=tuple(pytest),
+        pytest=tuple(pytest_facts),
         integration=tuple(
             sorted(integration, key=lambda item: (item.suite, item.case_id))
         ),
