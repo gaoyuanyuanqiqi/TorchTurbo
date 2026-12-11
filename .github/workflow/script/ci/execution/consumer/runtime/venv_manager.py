@@ -6,7 +6,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -66,7 +65,9 @@ class VenvManager:
         digest.update(f"schema={INSTALL_SCHEMA}\n".encode())
         digest.update(f"device={self.device}\n".encode())
         digest.update(f"env={spec.name}\n".encode())
-        digest.update(f"python={spec.python}\n".encode())
+        digest.update(
+            f"python={sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}\n".encode()
+        )
         if self.device == "cpu":
             digest.update(f"torch={CPU_TORCH_VERSION}\n".encode())
         # Installer changes must invalidate cached profiles as well as
@@ -98,7 +99,7 @@ class VenvManager:
         spec = self.spec
         self.cache_root.mkdir(parents=True, exist_ok=True)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        base_python = _base_python(spec.python)
+        base_python = sys.executable
         print(f"[venv] creating {target.name} with {base_python}", flush=True)
         command = [base_python, "-m", "venv"]
         if self.device != "cpu":
@@ -169,16 +170,6 @@ class VenvManager:
             rc = process.wait()
         if rc != 0:
             raise RuntimeError(f"command failed with rc={rc}: {' '.join(command)}")
-
-
-def _base_python(version: str) -> str:
-    major_minor = ".".join(version.split(".")[:2])
-    if f"{sys.version_info.major}.{sys.version_info.minor}" == major_minor:
-        return sys.executable
-    found = shutil.which(f"python{major_minor}")
-    if found:
-        return found
-    raise RuntimeError(f"Python {version} is required; python{major_minor} was not found")
 
 
 def _requirement_files(path: Path) -> list[Path]:

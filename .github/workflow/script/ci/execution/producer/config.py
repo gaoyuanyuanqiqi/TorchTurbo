@@ -84,7 +84,6 @@ class ProfileSelection:
 
 @dataclass(frozen=True)
 class CiConfig:
-    python: str
     platforms: dict[str, PlatformConfig]
     venvs: dict[str, VenvConfig]
     tests: TestsConfig
@@ -145,7 +144,6 @@ class ConfigReader:
         config: CiConfig,
         runtime_images: dict[str, RuntimeImage],
     ) -> None:
-        self._check(bool(config.python.strip()), "python", "must not be empty")
         self._check("default" in config.venvs, "venvs", "default venv is required")
         for name, venv in config.venvs.items():
             for requirement in venv.requirements:

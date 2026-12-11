@@ -118,13 +118,15 @@ config + facts
 ```python
 @dataclass(frozen=True)
 class CiConfig:
-    python: str
     platforms: dict[str, PlatformConfig]
     venvs: dict[str, VenvConfig]
     tests: TestsConfig
     profiles: dict[str, list[ProfileSelection]]
     runtime_images: dict[str, RuntimeImage]
 ```
+
+`VenvSpec` 只描述依赖环境。executor 使用当前进程的 Python 创建 venv，
+`ci_config.yml` 和 plan contract 都不重复声明 Python 版本。
 
 `runtime_images` 是从 `platforms.*.images.*` 派生的运行时视图，不出现在 YAML
 中。

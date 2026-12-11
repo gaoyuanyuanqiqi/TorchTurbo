@@ -190,7 +190,6 @@ def _venv_spec(config: CiConfig, name: str) -> VenvSpec:
     venv = config.venvs[name]
     return VenvSpec(
         name=name,
-        python=config.python,
         requirements=tuple(venv.requirements),
         overrides=tuple(venv.overrides),
         extends=None,

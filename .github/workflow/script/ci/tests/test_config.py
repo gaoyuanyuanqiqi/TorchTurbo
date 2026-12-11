@@ -18,7 +18,6 @@ DIGEST_REF = "registry.example/team/image@sha256:" + "a" * 64
 
 
 def test_config_models_current_yaml(config: CiConfig) -> None:
-    assert config.python == "3.11"
     assert config.platforms["cpu"].device == "cpu"
     assert config.platforms["npu-a3"].device == "npu"
     assert set(config.runtime_images) == {"cpu-default", "npu-a3-cann90"}

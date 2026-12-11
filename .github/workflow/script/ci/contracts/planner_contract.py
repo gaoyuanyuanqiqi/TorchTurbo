@@ -24,7 +24,6 @@ CHANGE_MODES = ("code", "docs_only", "image")
 @dataclass(frozen=True)
 class VenvSpec(Contract):
     name: str
-    python: str
     requirements: tuple[str, ...]
     overrides: tuple[str, ...]
     extends: str | None
