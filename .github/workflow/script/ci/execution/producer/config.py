@@ -72,7 +72,7 @@ class SuiteConfig:
 @dataclass(frozen=True)
 class TestsConfig:
     pytest: SuiteConfig
-    integration: dict[str, SuiteConfig]
+    integration: SuiteConfig
 
 
 @dataclass(frozen=True)
@@ -158,7 +158,7 @@ class ConfigReader:
             self._validate_platform(target, platform)
         for name, suite in (
             ("pytest", config.tests.pytest),
-            *config.tests.integration.items(),
+            ("integration", config.tests.integration),
         ):
             self._validate_suite(config, f"tests.{name}", suite)
         self._validate_profiles(config, runtime_images)
@@ -222,7 +222,6 @@ class ConfigReader:
         for name in PROFILE_NAMES:
             self._check(name in config.profiles, "profiles",
                         f"required profile {name!r} is missing")
-        suites = set(config.tests.integration)
         for profile_name, selections in config.profiles.items():
             path = f"profiles.{profile_name}"
             self._check(bool(selections), path, "at least one selection is required")
@@ -251,9 +250,9 @@ class ConfigReader:
                         continue
                     suite, separator, case = case_id.partition("/")
                     self._check(
-                        bool(separator and case and suite in suites),
+                        bool(suite and separator and case),
                         f"{where}.integration_cases",
-                        f"unknown integration case {case_id!r}",
+                        f"invalid integration case selector {case_id!r}",
                     )
 
     def _validate_selection(self, values: list[str] | None, path: str) -> None:

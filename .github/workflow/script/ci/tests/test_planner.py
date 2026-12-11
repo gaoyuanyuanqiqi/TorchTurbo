@@ -195,17 +195,13 @@ def test_integration_case_override_selects_venv(
     spec = next(
         task.spec for task in job.tasks if isinstance(task.spec, IntegrationSpec)
     )
-    suite = config.tests.integration[spec.suite]
-    integration = {
-        **config.tests.integration,
-        spec.suite: replace(
-            suite,
-            overrides={
-                **suite.overrides,
-                spec.case_id: OverrideConfig(venv="qwen4_exp"),
-            },
-        ),
-    }
+    integration = replace(
+        config.tests.integration,
+        overrides={
+            **config.tests.integration.overrides,
+            spec.case_id: OverrideConfig(venv="qwen4_exp"),
+        },
+    )
     candidate = replace(
         config,
         tests=replace(config.tests, integration=integration),
@@ -252,7 +248,7 @@ def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
         item for item in facts.integration
         if item.case_id == "qwen3_5_moe/sft_2npu"
     )
-    assert _integration_venv(config, case.suite, case) == "lf"
+    assert _integration_venv(config, case) == "lf"
 def test_docs_only_profile_has_no_jobs(
     config: CiConfig,
     facts: CiFacts,

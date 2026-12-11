@@ -56,10 +56,10 @@ def test_venv_definitions_use_adapter_requirement_files(config: CiConfig) -> Non
 def test_tests_only_declare_timeouts_and_exceptions(config: CiConfig) -> None:
     assert config.tests.pytest.timeout_minutes == {
         "cpu": 40,
-        "npu": 90,
-        "gpu": 90,
+        "npu": 60,
+        "gpu": 60,
     }
-    assert config.tests.integration["base_suite"].timeout_minutes == {
+    assert config.tests.integration.timeout_minutes == {
         "cpu": 40,
         "npu": 60,
         "gpu": 60,
@@ -67,9 +67,7 @@ def test_tests_only_declare_timeouts_and_exceptions(config: CiConfig) -> None:
     assert config.tests.pytest.overrides[
         "tests/unit_tests/models/bailing_moe_v3_vl/test_lf_image_parity.py"
     ].venv == "lf"
-    assert config.tests.integration["base_suite"].overrides[
-        "bailing_v3/sft_16npu"
-    ].timeout_minutes == 90
+    assert config.tests.integration.overrides == {}
 
 
 def test_profiles_select_directories_and_cases(config: CiConfig) -> None:

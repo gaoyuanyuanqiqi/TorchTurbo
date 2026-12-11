@@ -43,7 +43,7 @@ venvs:
 
 tests:
   pytest:
-    timeout_minutes: {cpu: 40, npu: 90, gpu: 90}
+    timeout_minutes: {cpu: 40, npu: 60, gpu: 60}
     overrides:
       tests/unit_tests/models/bailing_moe_v3_vl/test_lf_image_parity.py:
         venv: lf
@@ -55,11 +55,7 @@ tests:
         venv: swift
 
   integration:
-    base_suite:
-      timeout_minutes: {cpu: 40, npu: 60, gpu: 60}
-      overrides:
-        bailing_v3/sft_16npu:
-          timeout_minutes: 90
+    timeout_minutes: {cpu: 40, npu: 60, gpu: 60}
 
 profiles:
   pull_request:

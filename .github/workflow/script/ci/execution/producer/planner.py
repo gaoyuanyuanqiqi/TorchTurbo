@@ -199,11 +199,9 @@ def _venv_spec(config: CiConfig, name: str) -> VenvSpec:
 
 def _integration_venv(
     config: CiConfig,
-    suite_name: str,
     case: IntegrationFact,
 ) -> str:
-    suite = config.tests.integration.get(suite_name)
-    override = suite.overrides.get(case.case_id) if suite is not None else None
+    override = config.tests.integration.overrides.get(case.case_id)
     return _resolve_venv_name(
         config,
         override,
@@ -541,14 +539,6 @@ def _integration_jobs(
                 continue
             if case.device != device:
                 continue
-            suite = config.tests.integration.get(case.suite)
-            if suite is None:
-                issues.append(_issue(
-                    f"tests.integration.{case.suite}",
-                    f"unknown integration suite {case.suite!r}",
-                    "unknown-suite",
-                ))
-                continue
             dedupe = (case.suite, case.case_id, target, selection.image.image_id)
             if dedupe in seen:
                 continue
@@ -562,15 +552,16 @@ def _integration_jobs(
             except PlanError as exc:
                 issues.extend(exc.issues)
                 continue
-            timeout = suite.timeout_minutes.get(case.device)
+            policy = config.tests.integration
+            timeout = policy.timeout_minutes.get(case.device)
             if timeout is None:
                 issues.append(_issue(
-                    f"tests.integration.{case.suite}.timeout_minutes.{case.device}",
+                    f"tests.integration.timeout_minutes.{case.device}",
                     "missing integration timeout",
                     "missing-timeout",
                 ))
                 continue
-            override = suite.overrides.get(case.case_id)
+            override = policy.overrides.get(case.case_id)
             if override is not None and override.timeout_minutes is not None:
                 timeout = max(timeout, override.timeout_minutes)
             job_id = _claim_job_id(
@@ -588,7 +579,7 @@ def _integration_jobs(
                     target,
                     case.ranks,
                     selection.image,
-                    _integration_venv(config, case.suite, case),
+                    _integration_venv(config, case),
                     runner,
                 ),
                 tasks=(TestTask(
