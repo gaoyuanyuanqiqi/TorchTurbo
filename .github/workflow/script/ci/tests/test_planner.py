@@ -8,12 +8,14 @@ from pathlib import Path
 
 import pytest
 
+from ci.contracts.image_contract import ResolvedImage
 from ci.contracts.planner_contract import (
     ExecutionPlan,
     IntegrationSpec,
     PytestSpec,
 )
 from ci.cli import main
+from ci.execution.producer import planner
 from ci.execution.producer.config import (
     CiConfig,
     OverrideConfig,
@@ -34,6 +36,7 @@ from ci.execution.producer.planner import (
     build_plan,
     planner_output_for,
 )
+from ci.image.image_config import ImageError
 
 REF = "registry.example/team/image@sha256:" + "b" * 64
 
@@ -380,6 +383,7 @@ def test_internal_scope_selects_images_and_targets(
 
 def test_required_images_support_unbound_containers(
     config: CiConfig,
+    facts: CiFacts,
     source,
 ) -> None:
     image = replace(config.runtime_images["npu-a3-cann90"], ref="")
@@ -392,7 +396,7 @@ def test_required_images_support_unbound_containers(
     )
     options = PlanOptions(ci_type="pull_request", git_source=source)
 
-    assert _required_container_images(unbound, options) == ("npu-a3-cann90",)
+    assert _required_container_images(unbound, facts, options) == ("npu-a3-cann90",)
     bound = bind_image_refs(unbound, {"npu-a3-cann90": REF})
     scope = _resolve_scope(
         bound,
@@ -410,6 +414,7 @@ def test_missing_container_binding_fails(
     config: CiConfig,
     facts: CiFacts,
     source,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     image = replace(config.runtime_images["npu-a3-cann90"], ref="")
     unbound = replace(
@@ -419,8 +424,37 @@ def test_missing_container_binding_fails(
             image.image_id: image,
         },
     )
-    with pytest.raises(PlanError, match="non-empty"):
+    def fail_resolution(*args, **kwargs):
+        raise ImageError("registry unavailable")
+
+    monkeypatch.setattr(planner, "resolve_image", fail_resolution)
+    with pytest.raises(PlanError, match="registry unavailable"):
         _build_plan(unbound, facts, source)
+
+
+def test_build_plan_resolves_required_image(
+    config: CiConfig,
+    facts: CiFacts,
+    source,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    image = replace(config.runtime_images["npu-a3-cann90"], ref="")
+    unbound = replace(
+        config,
+        runtime_images={**config.runtime_images, image.image_id: image},
+    )
+    monkeypatch.setattr(
+        planner,
+        "resolve_image",
+        lambda root, image_id: ResolvedImage(
+            image_id, "npu-a3", "container", REF
+        ),
+    )
+
+    plan = _build_plan(unbound, facts, source)
+    job = next(job for job in plan.jobs if job.runtime.device == "npu")
+
+    assert job.runtime.image.ref == REF
 
 
 def test_matrix_container_jobs_use_image_kind(

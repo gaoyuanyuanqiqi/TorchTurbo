@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable, Mapping, NamedTuple
 
+from ... import repository_root
 from ...contracts.base import (
     PROFILE_NAMES,
     ContractError,
@@ -29,13 +30,17 @@ from ...contracts.planner_contract import (
     VenvSpec,
     plan_digest,
 )
-from ...image.image_config import RuntimeImage
+from ...image.build_image import resolve_image
+from ...image.image_config import ImageError, RuntimeImage
+from ...image.registry import RegistryError
 from .config import (
     CiConfig,
+    CiConfigError,
     OverrideConfig,
     PlatformConfig,
     ProfileSelection,
     RunnerConfig,
+    bind_image_refs,
 )
 from .facts import CiFacts, IntegrationFact, PytestFact
 
@@ -312,6 +317,7 @@ def _resolve_scope(
 
 def _required_container_images(
     config: CiConfig,
+    facts: CiFacts,
     options: PlanOptions,
 ) -> tuple[str, ...]:
     if options.change_mode != "code":
@@ -323,12 +329,53 @@ def _required_container_images(
         options.image_filter,
         options.target_filter,
     )
-    return tuple(sorted({
-        image.image_id
-        for entry in entries
-        if (image := config.runtime_images[entry.image]).kind == "container"
-        and (entry.pytest_dirs or entry.integration_cases)
-    }))
+    required: set[str] = set()
+    for entry in entries:
+        image = config.runtime_images[entry.image]
+        if image.kind != "container" or not (
+            entry.pytest_dirs or entry.integration_cases
+        ):
+            continue
+        device = _platform(config, image.target).device
+        has_pytest = any(
+            _pytest_directory_selected(entry.pytest_dirs, fact.directory)
+            and device in fact.ranks_by_device
+            for fact in facts.pytest
+        )
+        has_integration = any(
+            _integration_case_selected(entry.integration_cases, case)
+            and case.device == device
+            for case in facts.integration
+        )
+        if has_pytest or has_integration:
+            required.add(image.image_id)
+    return tuple(sorted(required))
+
+
+def _bind_required_images(
+    config: CiConfig,
+    facts: CiFacts,
+    options: PlanOptions,
+) -> CiConfig:
+    required_ids = set(_required_container_images(config, facts, options))
+    bindings = dict(options.image_bindings)
+    for image_id in sorted(required_ids):
+        image = config.runtime_images[image_id]
+        ref = bindings.get(image_id) or image.ref
+        if "@sha256:" in ref:
+            continue
+        try:
+            bindings[image_id] = resolve_image(repository_root(), image_id).ref
+        except (ImageError, RegistryError) as exc:
+            raise PlanError([_issue(
+                f"runtime_images.{image_id}.ref",
+                str(exc),
+                "image-resolution",
+            )]) from exc
+    try:
+        return bind_image_refs(config, bindings, required_ids)
+    except CiConfigError as exc:
+        raise PlanError(exc.issues) from exc
 
 
 def _pytest_directory_selected(
@@ -675,8 +722,9 @@ def build_plan(
             git_source=options.git_source,
             jobs=(),
         )
+    bound = _bind_required_images(config, facts, options)
     selections = _select_profile_images(
-        config,
+        bound,
         _profile(config, options.ci_type),
         options.ci_type,
         options.image_filter,
@@ -686,7 +734,7 @@ def build_plan(
         ci_type=options.ci_type,
         change_mode=options.change_mode,
         git_source=options.git_source,
-        jobs=_create_test_jobs(config, selections, facts, options.ci_type),
+        jobs=_create_test_jobs(bound, selections, facts, options.ci_type),
     )
 
 

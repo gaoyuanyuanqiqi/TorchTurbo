@@ -6,7 +6,6 @@ import argparse
 import json
 import os
 import sys
-from dataclasses import replace
 from pathlib import Path
 from typing import Iterable
 
@@ -101,19 +100,15 @@ def _run_classify(args: argparse.Namespace) -> int:
 
 
 def _run_plan(args: argparse.Namespace) -> int:
-    from .execution.producer.config import CiConfigError, bind_image_refs, load_config
+    from .execution.producer.config import CiConfigError, load_config
     from .execution.producer.facts import FactsError, load_facts
     from .execution.producer.matrix import github_outputs
     from .execution.producer.planner import (
         PlanError,
         PlanOptions,
-        _required_container_images,
         build_planner_output,
         planner_output_for,
     )
-    from .image.build_image import resolve_image
-    from .image.image_config import ImageError
-    from .image.registry import RegistryError
 
     root = repository_root()
     try:
@@ -127,31 +122,18 @@ def _run_plan(args: argparse.Namespace) -> int:
         )
         config = load_config(root)
         facts = load_facts(root)
-
-        required_ids: set[str] = set()
-        if args.change_mode == "code":
-            required_ids = set(_required_container_images(config, options))
-            bindings = dict(options.image_bindings)
-            for image_id in required_ids:
-                if image_id not in bindings:
-                    bindings[image_id] = resolve_image(root, image_id).ref
-            options = replace(options, image_bindings=bindings)
-        config = bind_image_refs(config, dict(options.image_bindings), required_ids)
         output = planner_output_for(config, facts, options)
-    except (CiConfigError, FactsError, PlanError, ImageError, RegistryError, ValueError) as exc:
+    except (CiConfigError, FactsError, PlanError, ValueError) as exc:
         issues = exc.issues if hasattr(exc, "issues") else [
             Diagnostic(code="invalid-cli", location="plan", message=str(exc))
         ]
         output = build_planner_output(errors=issues)
-        write_json_output(args.output, output.to_dict(), emit_stdout=False)
-        _diagnostics(output.errors)
-        return 1
     write_json_output(args.output, output.to_dict(), emit_stdout=False)
     if output.status != "ready" or output.plan is None:
         _diagnostics(output.errors)
         return 1
     append_github_output(github_outputs(output.plan, config))
-    if not args.output and not os.environ.get("GITHUB_OUTPUT"):
+    if not (args.output or os.environ.get("GITHUB_OUTPUT")):
         print(canonical_json(output.plan.to_dict()))
     return 0
 
