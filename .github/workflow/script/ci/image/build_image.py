@@ -107,7 +107,6 @@ def build_command(
     spec: ImageSpec,
     *,
     use_cache: bool,
-    builder: str = "",
     jobs: int = 1,
     dockerfile: Path | None = None,
 ) -> list[str]:
@@ -120,7 +119,6 @@ def build_command(
                   for key, value in sorted(spec.ci_build_args.items())]
     return [
         "docker", "buildx", "build",
-        *(["--builder", builder] if builder else []),
         "--progress=plain", f"--platform={spec.platform}",
         f"--file={dockerfile or spec.dockerfile}",
         f"--build-arg=MAX_JOBS={jobs}", *build_args,
@@ -171,13 +169,13 @@ def build_image(
     root: Path,
     *,
     use_cache: bool = True,
-    builder: str = "",
     jobs: int = 1,
 ) -> int:
     dockerfile, temporary = patch_dockerfile(spec, root)
     try:
-        command = build_command(spec, use_cache=use_cache, builder=builder,
-                                jobs=jobs, dockerfile=dockerfile)
+        command = build_command(
+            spec, use_cache=use_cache, jobs=jobs, dockerfile=dockerfile
+        )
         started = time.monotonic()
         process = _run_build(command, cwd=root)
         elapsed = int(time.monotonic() - started)
@@ -196,7 +194,6 @@ def get_or_build_image(
     image_id: str,
     *,
     use_cache: bool = True,
-    builder: str = "",
     jobs: str = "auto",
 ) -> ImageBuildResult:
     """Return an immutable content image, building it only when it is absent."""
@@ -209,8 +206,7 @@ def get_or_build_image(
         )
 
     check_build_environment()
-    elapsed = build_image(spec, root, use_cache=use_cache, builder=builder,
-                          jobs=max_jobs(jobs))
+    elapsed = build_image(spec, root, use_cache=use_cache, jobs=max_jobs(jobs))
     image = _resolved_image_from_manifest(
         spec, registry.require_manifest(spec.content_tag)
     )

@@ -25,3 +25,16 @@ def test_unified_cli_help_lists_commands(capsys) -> None:
     output = capsys.readouterr().out
     assert "classify" in output
     assert "image" in output
+
+
+def test_image_bindings_parse_as_id_to_digest_ref() -> None:
+    assert cli._parse_image_bindings([
+        "npu-a3-cann90=registry/image@sha256:abc",
+    ]) == {
+        "npu-a3-cann90": "registry/image@sha256:abc",
+    }
+
+
+def test_invalid_image_binding_fails() -> None:
+    with pytest.raises(ValueError, match="IMAGE_ID=DIGEST_REF"):
+        cli._parse_image_bindings(["npu-a3-cann90"])

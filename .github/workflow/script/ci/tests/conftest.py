@@ -26,7 +26,7 @@ from ci.execution.producer.planner import (  # noqa: E402
     PlanOptions,
     _profile,
     build_plan,
-    source_for,
+    resolve_git_source,
 )
 
 
@@ -53,7 +53,7 @@ def facts() -> CiFacts:
 
 @pytest.fixture(scope="session")
 def source(repo_root: Path) -> GitSource:
-    return source_for(
+    return resolve_git_source(
         repo_root,
         repository="example/torchturbo",
         ref="refs/pull/123/head",

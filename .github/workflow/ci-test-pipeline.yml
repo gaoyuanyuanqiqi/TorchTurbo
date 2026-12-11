@@ -26,7 +26,7 @@ on:
         required: false
         default: ""
         type: string
-      image_ref:
+      image_binding:
         required: false
         default: ""
         type: string
@@ -70,7 +70,7 @@ jobs:
           CHANGE_MODE: ${{ inputs.change_mode }}
           TARGET_FILTER: ${{ inputs.target_filter }}
           IMAGE_FILTER: ${{ inputs.image_filter }}
-          IMAGE_REF: ${{ inputs.image_ref }}
+          IMAGE_BINDING: ${{ inputs.image_binding }}
           CI_SOURCE_REF: ${{ inputs.checkout_ref || github.ref }}
         run: |
           set -euo pipefail
@@ -78,7 +78,6 @@ jobs:
             --ci-type "$CI_TYPE"
             --change-mode "$CHANGE_MODE"
             --output "$RUNNER_TEMP/ci-plan/plan.json"
-            --github-output "$GITHUB_OUTPUT"
           )
           if [ -n "$TARGET_FILTER" ]; then
             args+=(--target-filter "$TARGET_FILTER")
@@ -86,8 +85,8 @@ jobs:
           if [ -n "$IMAGE_FILTER" ]; then
             args+=(--image-filter "$IMAGE_FILTER")
           fi
-          if [ -n "$IMAGE_REF" ]; then
-            args+=(--image-ref "$IMAGE_REF")
+          if [ -n "$IMAGE_BINDING" ]; then
+            args+=(--image-binding "$IMAGE_BINDING")
           fi
           python3 -m ci plan "${args[@]}"
 

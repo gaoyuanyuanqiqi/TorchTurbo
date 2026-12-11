@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from ci.cli import main
+from ci import cli
 from ci.image.image_config import (
     ImageError,
     RuntimeImage,
@@ -191,19 +191,24 @@ def test_unknown_container_recipe_fields_are_rejected(tmp_path: Path) -> None:
         load_specs(tmp_path)
 
 
-def test_named_image_selection_and_cli_matrix(tmp_path: Path) -> None:
+def test_changed_image_selection_and_cli_matrix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _write_repo(tmp_path)
-    specs = select_images(tmp_path, image_ids="npu-a3-cann90")
+    dockerfile = "docker/npu/Dockerfile_aarch64"
+    specs = select_images(tmp_path, changed_files=[dockerfile])
     assert [spec.image_id for spec in specs] == ["npu-a3-cann90"]
 
+    changed = tmp_path / "changed.txt"
+    changed.write_text(f"{dockerfile}\n", encoding="utf-8")
     output = tmp_path / "matrix.json"
     github_output = tmp_path / "github-output"
-    assert main([
+    monkeypatch.setattr(cli, "repository_root", lambda: tmp_path)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(github_output))
+    assert cli.main([
         "image", "plan",
-        "--root", str(tmp_path),
-        "--images", "all",
+        "--changed-files", str(changed),
         "--output", str(output),
-        "--github-output", str(github_output),
     ]) == 0
     assert '"image_id": "npu-a3-cann90"' in output.read_text(encoding="utf-8")
     assert "image_count=1" in github_output.read_text(encoding="utf-8")

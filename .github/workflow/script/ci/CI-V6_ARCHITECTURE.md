@@ -321,11 +321,11 @@ Planner 负责所有关联和聚合决策：
 
 - `image_filter`
 - `target_filter`
-- `job_filter`
+- `image_bindings`：`image_id -> digest_ref`
 
 当普通代码 PR 没有显式提供镜像引用时，Planner CLI 会解析容器镜像的 content
-tag 为 digest 引用。Image PR 和 manual workflow 可以直接传入已构建的镜像
-引用。
+tag 为 digest 引用。Image PR 和 manual workflow 可以通过 `--image-binding`
+直接传入已构建镜像的 `IMAGE_ID=DIGEST_REF`。
 
 ### 6.1 Venv 解析
 

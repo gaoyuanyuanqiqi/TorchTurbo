@@ -6,7 +6,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Iterable, NamedTuple
+from typing import Iterable, Mapping, NamedTuple
 
 from ...contracts.base import (
     PROFILE_NAMES,
@@ -61,6 +61,7 @@ class PlanOptions:
     change_mode: str = "code"
     image_filter: str = ""
     target_filter: str = ""
+    image_bindings: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.ci_type not in PROFILE_NAMES:
@@ -646,7 +647,7 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def source_for(
+def resolve_git_source(
     root: Path,
     *,
     repository: str = "",

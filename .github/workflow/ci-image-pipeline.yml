@@ -82,7 +82,6 @@ jobs:
             --image "$IMAGE_ID"
             --max-jobs "$MAX_JOBS"
             --output "$RUNNER_TEMP/image-result.json"
-            --github-output "$GITHUB_OUTPUT"
           )
           if [ "$USE_CACHE" != true ]; then
             args+=(--no-cache)
@@ -110,5 +109,5 @@ jobs:
       change_mode: code
       target_filter: ${{ inputs.target }}
       image_filter: ${{ inputs.image_id }}
-      image_ref: ${{ inputs.image_id }}=${{ needs.build.outputs.ref }}
+      image_binding: ${{ inputs.image_id }}=${{ needs.build.outputs.ref }}
       artifact_prefix: image-${{ inputs.image_id }}

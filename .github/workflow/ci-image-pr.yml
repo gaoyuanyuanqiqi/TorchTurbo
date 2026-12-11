@@ -78,8 +78,7 @@ jobs:
             exit 1
           fi
           python3 -m ci image plan \
-            --changed-files "$changed" \
-            --github-output "$GITHUB_OUTPUT"
+            --changed-files "$changed"
 
   cpu-precheck:
     name: CPU precheck

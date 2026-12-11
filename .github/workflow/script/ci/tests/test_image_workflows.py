@@ -81,6 +81,16 @@ def test_image_pr_owns_cpu_precheck_build_and_candidate_tests(
     ]
 
 
+def test_image_pipeline_passes_candidate_binding(repo_root: Path) -> None:
+    pipeline = _workflow(repo_root, "ci-image-pipeline.yml")
+    test_pipeline = _workflow(repo_root, "ci-test-pipeline.yml")
+
+    assert pipeline["jobs"]["tests"]["with"]["image_binding"] == (
+        "${{ inputs.image_id }}=${{ needs.build.outputs.ref }}"
+    )
+    assert "image_binding" in test_pipeline[True]["workflow_call"]["inputs"]
+
+
 def test_test_pipeline_uses_only_the_unified_cli(repo_root: Path) -> None:
     runs = _run_text(_workflow(repo_root, "ci-test-pipeline.yml"))
 

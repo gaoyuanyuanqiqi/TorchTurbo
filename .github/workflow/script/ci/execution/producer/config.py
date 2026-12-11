@@ -277,8 +277,13 @@ class ConfigReader:
         return CI_CONFIG_PATH.as_posix()
 
 
-def bind_image_refs(config: CiConfig, refs: dict[str, str]) -> CiConfig:
+def bind_image_refs(
+    config: CiConfig,
+    refs: dict[str, str],
+    required_ids: set[str] | None = None,
+) -> CiConfig:
     """Return a config whose runtime image refs are pinned."""
+    required = set(config.runtime_images) if required_ids is None else required_ids
     issues = [
         _diagnostic(f"runtime_images.{name}", "no image definition")
         for name in sorted(set(refs) - set(config.runtime_images))
@@ -286,7 +291,7 @@ def bind_image_refs(config: CiConfig, refs: dict[str, str]) -> CiConfig:
     runtime_images: dict[str, RuntimeImage] = {}
     for name, image in config.runtime_images.items():
         ref = refs.get(name) or image.ref
-        if image.kind == "container" and "@sha256:" not in ref:
+        if name in required and image.kind == "container" and "@sha256:" not in ref:
             issues.append(_diagnostic(f"runtime_images.{name}.ref", "must be digest-pinned"))
         runtime_images[name] = replace(image, ref=ref)
     if issues:

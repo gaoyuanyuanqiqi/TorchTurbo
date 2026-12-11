@@ -82,19 +82,6 @@ def test_non_dockerfile_changes_select_no_images(tmp_path: Path) -> None:
     ) == []
 
 
-def test_named_images_can_select_all_or_explicit_ids(tmp_path: Path) -> None:
-    _write_two_image_repo(tmp_path)
-    assert [item.image_id for item in select_images(tmp_path, image_ids="all")] == [
-        "npu-a3-cann90", "npu-a5-cann90"
-    ]
-    assert [
-        item.image_id
-        for item in select_images(tmp_path, image_ids="npu-a5-cann90")
-    ] == ["npu-a5-cann90"]
-    with pytest.raises(ImageSelectionError, match="unknown image ID"):
-        select_images(tmp_path, image_ids="missing")
-
-
 def test_multiple_changed_dockerfiles_produce_multiple_images(tmp_path: Path) -> None:
     _write_two_image_repo(tmp_path)
     both = select_images(

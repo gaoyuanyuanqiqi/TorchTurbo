@@ -102,6 +102,18 @@ def test_bind_image_refs_requires_digest_for_containers(
         })
 
 
+def test_bind_image_refs_skips_unrequired_containers(config: CiConfig) -> None:
+    npu = replace(config.runtime_images["npu-a3-cann90"], ref="")
+    unbound = replace(
+        config,
+        runtime_images={**config.runtime_images, npu.image_id: npu},
+    )
+
+    bound = bind_image_refs(unbound, {}, required_ids=set())
+
+    assert bound.runtime_images["npu-a3-cann90"].ref == ""
+
+
 def test_runtime_images_reject_unknown_kind(config: CiConfig) -> None:
     platform = replace(
         config.platforms["cpu"],
