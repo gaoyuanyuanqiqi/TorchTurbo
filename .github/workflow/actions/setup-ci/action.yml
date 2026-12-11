@@ -31,5 +31,5 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        python3 -m pip install --quiet --disable-pip-version-check \
+        python3 -m pip install --quiet --disable-pip-version-check --no-cache-dir \
           -r .github/workflow/script/ci/config/requirements-ci.txt

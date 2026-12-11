@@ -1,3 +1,4 @@
-# Runtime dependencies for CI planning and image tools.
+# Runtime dependencies for CI planning, execution, and image tools.
 PyYAML==6.0.3
 omegaconf==2.4.0
+uv>=0.9,<1

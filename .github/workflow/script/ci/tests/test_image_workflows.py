@@ -109,6 +109,15 @@ def test_test_pipeline_uses_only_the_unified_cli(repo_root: Path) -> None:
     assert "ci.execution.finalization.gate" not in runs
 
 
+def test_accelerator_bootstraps_uncached_uv(repo_root: Path) -> None:
+    document = _workflow(repo_root, "ci-test-pipeline.yml")
+    steps = document["jobs"]["accelerator"]["steps"]
+    install = next(step for step in steps if step.get("name") == "Install uv")
+
+    assert "--no-cache-dir" in install["run"]
+    assert '"uv>=0.9,<1"' in install["run"]
+
+
 def test_image_workflows_use_the_unified_cli(repo_root: Path) -> None:
     runs = "\n".join(
         _run_text(_workflow(repo_root, name))
