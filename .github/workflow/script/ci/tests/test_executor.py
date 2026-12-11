@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -240,6 +241,10 @@ def test_integration_command_comes_from_plan(
     assert command[command.index("--test_name") + 1] == spec.case_id
     assert command[command.index("--output-dir") + 1] == str(
         tmp_path / "result" / "integration"
+    )
+    environment = integration_job.environment(_fake_venv(tmp_path, job), tmp_path)
+    assert environment["PYTHONPATH"].split(os.pathsep)[0] == str(
+        tmp_path / integration_job.MODEL_DATASET_DIR
     )
 
 

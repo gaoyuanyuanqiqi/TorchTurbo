@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from ...contracts.planner_contract import IntegrationSpec, Job
 from .runtime.venv_manager import Venv
 
 TRANSIENT_DIRS = ("training", "initial_checkpoint", "tensorboard")
+MODEL_DATASET_DIR = Path(".github/workflow/script/ci/execution/consumer/runtime")
 
 
 def command(
@@ -36,6 +38,16 @@ def command(
         str(output_dir / "integration"),
         *spec.runner_args,
     ]
+
+
+def environment(venv: Venv, root: Path) -> dict[str, str]:
+    """Expose the CI-owned model dataset resolver to the integration runner."""
+    env = venv.environment()
+    import_root = str(root / MODEL_DATASET_DIR)
+    env["PYTHONPATH"] = os.pathsep.join(
+        value for value in (import_root, env.get("PYTHONPATH")) if value
+    )
+    return env
 
 
 def prune_artifacts(output_dir: Path) -> None:

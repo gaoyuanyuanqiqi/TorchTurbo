@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ PYTEST_ROOT = Path("tests/unit_tests")
 INTEGRATION_ROOT = Path("tests/integration_tests")
 INTEGRATION_RUNNER_SCRIPT = (INTEGRATION_ROOT / "scripts/run_tests.py").as_posix()
 INTEGRATION_SUITE_DIRECTORY = INTEGRATION_ROOT / "test_suite"
+MODEL_DATASET_DIR = Path(".github/workflow/script/ci/execution/consumer/runtime")
 DEVICE_MARKERS = frozenset({"cpu", "npu", "gpu"})
 MULTI_MARKERS = {"multi_npu": "npu", "multi_gpu": "gpu"}
 REQUIRED_MARKERS = ("cpu", "npu", "multi_npu", "gpu", "multi_gpu", "integration")
@@ -238,6 +240,11 @@ def _load_integration_suite_cases(
         )
 
     try:
+        env = os.environ.copy()
+        import_root = str(root / MODEL_DATASET_DIR)
+        env["PYTHONPATH"] = os.pathsep.join(
+            value for value in (import_root, env.get("PYTHONPATH")) if value
+        )
         process = subprocess.run(
             [
                 sys.executable,
@@ -249,6 +256,7 @@ def _load_integration_suite_cases(
             cwd=root,
             capture_output=True,
             text=True,
+            env=env,
         )
     except OSError as exc:
         return error(f"cannot start: {exc}")

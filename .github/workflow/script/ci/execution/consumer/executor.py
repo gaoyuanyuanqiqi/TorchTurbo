@@ -167,7 +167,7 @@ def _task_command(
     if isinstance(task.spec, IntegrationSpec):
         return (
             integration_job.command(venv, task.spec, job, root=root, output_dir=output_dir),
-            venv.environment(),
+            integration_job.environment(venv, root),
             None,
         )
     raise ExecutorError(f"unsupported task spec for {task.id}")
