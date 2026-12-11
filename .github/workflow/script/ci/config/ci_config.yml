@@ -30,12 +30,12 @@ venvs:
     requirements: [.github/workflow/script/ci/config/envs/default.txt]
   qwen4_exp:
     requirements: [.github/workflow/script/ci/config/envs/qwen4_exp.txt]
-  lf:
+  llamafactory_v0:
     requirements: [.github/workflow/script/ci/config/envs/llamafactory_v0.txt]
-  swift:
+  msswift:
     requirements: [.github/workflow/script/ci/config/envs/msswift.txt]
     overrides: ["datasets==5.0.1"]
-  qwen4_exp_swift:
+  qwen4_exp_msswift:
     requirements: [.github/workflow/script/ci/config/envs/msswift.txt]
     overrides: ["datasets==5.0.1"]
 
@@ -44,13 +44,13 @@ tests:
     timeout_minutes: {cpu: 40, npu: 60, gpu: 60}
     overrides:
       tests/unit_tests/models/bailing_moe_v3_vl/test_lf_image_parity.py:
-        venv: lf
+        venv: llamafactory_v0
       tests/unit_tests/models/bailing_moe_v3_vl/test_lf_integration.py:
-        venv: lf
+        venv: llamafactory_v0
       tests/unit_tests/models/bailing_moe_v3_vl/test_lf_text_parity.py:
-        venv: lf
+        venv: llamafactory_v0
       tests/unit_tests/models/bailing_moe_v3_vl/test_swift_integration.py:
-        venv: swift
+        venv: msswift
 
   integration:
     timeout_minutes: {cpu: 40, npu: 60, gpu: 60}

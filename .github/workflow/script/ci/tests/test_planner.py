@@ -36,11 +36,11 @@ from ci.image.image_config import ImageError
 REF = "registry.example/team/image@sha256:" + "b" * 64
 
 
-def _build_plan(config, facts, source, ci_type="pull_request", **options):
+def _build_plan(config, facts, ci_type="pull_request", **options):
     return build_plan(
         config,
         facts,
-        PlanOptions(ci_type=ci_type, git_source=source, **options),
+        PlanOptions(ci_type=ci_type, **options),
     )
 
 
@@ -105,8 +105,8 @@ def test_pull_request_profile(
         "integration-base-suite-qwen3-5-moe-sft-2cpu",
         "integration-base-suite-qwen3-5-moe-sft-2npu",
         "pytest-cpu-cpu-default-default",
-        "pytest-cpu-cpu-default-lf",
-        "pytest-cpu-cpu-default-swift",
+        "pytest-cpu-cpu-default-llamafactory-v0",
+        "pytest-cpu-cpu-default-msswift",
         "pytest-npu-npu-a3-cann90-default",
     ]
     for job in pr_plan.jobs:
@@ -143,7 +143,6 @@ def test_pytest_jobs_aggregate_by_device_target_image_and_venv(
 def test_pytest_timeout_override(
     config: CiConfig,
     facts: CiFacts,
-    source,
     pr_plan: ExecutionPlan,
 ) -> None:
     job = next(item for item in pr_plan.jobs if item.kind == "pytest")
@@ -167,7 +166,7 @@ def test_pytest_timeout_override(
         tests=replace(config.tests, pytest=pytest_config),
     )
 
-    plan = _build_plan(candidate, facts, source)
+    plan = _build_plan(candidate, facts)
     planned_job = next(item for item in plan.jobs if item.id == job.id)
     assert planned_job.timeout_minutes == job.timeout_minutes + 10
 
@@ -175,7 +174,6 @@ def test_pytest_timeout_override(
 def test_integration_case_override_selects_venv(
     config: CiConfig,
     facts: CiFacts,
-    source,
     pr_plan: ExecutionPlan,
 ) -> None:
     job = next(item for item in pr_plan.jobs if item.kind == "integration")
@@ -194,7 +192,7 @@ def test_integration_case_override_selects_venv(
         tests=replace(config.tests, integration=integration),
     )
 
-    plan = _build_plan(candidate, facts, source)
+    plan = _build_plan(candidate, facts)
     planned_job = next(item for item in plan.jobs if item.id == job.id)
     assert planned_job.runtime.venv.name == "qwen4_exp"
 
@@ -205,13 +203,13 @@ def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
         None,
         "qwen4_exp",
         "msswift",
-    ) == "qwen4_exp_swift"
+    ) == "qwen4_exp_msswift"
     assert _resolve_venv_name(
         config,
         None,
         "bailing_v3",
         "llamafactory",
-    ) == "lf"
+    ) == "llamafactory_v0"
     assert _resolve_venv_name(
         config,
         None,
@@ -226,10 +224,10 @@ def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
     ) == "default"
     assert _resolve_venv_name(
         config,
-        OverrideConfig(venv="lf"),
+        OverrideConfig(venv="llamafactory_v0"),
         "qwen4_exp",
         "swift",
-    ) == "lf"
+    ) == "llamafactory_v0"
 
     case = next(
         item for item in facts.integration
@@ -240,12 +238,12 @@ def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
         config.tests.integration.overrides.get(case.case_id),
         case.model_type,
         case.framework,
-    ) == "lf"
+    ) == "llamafactory_v0"
 
 
-def test_plan_options_reject_unknown_ci_type(source) -> None:
+def test_plan_options_reject_unknown_ci_type() -> None:
     with pytest.raises(PlanError, match="unknown ci_type") as error:
-        PlanOptions(ci_type="unknown", git_source=source)
+        PlanOptions(ci_type="unknown")
     assert error.value.issues[0].code == "invalid-ci-type"
 
 
@@ -303,15 +301,14 @@ def test_nightly_profile(
 def test_target_filter_slices_profile(
     config: CiConfig,
     facts: CiFacts,
-    source,
 ) -> None:
-    cpu = _build_plan(config, facts, source, target_filter="cpu")
+    cpu = _build_plan(config, facts, target_filter="cpu")
     assert {job.runtime.device for job in cpu.jobs} == {"cpu"}
     assert all(
         job.runtime.image.image_id == "cpu-default"
         for job in cpu.jobs
     )
-    npu = _build_plan(config, facts, source, target_filter="npu-a3")
+    npu = _build_plan(config, facts, target_filter="npu-a3")
     assert {job.runtime.device for job in npu.jobs} == {"npu"}
     assert all(
         job.runtime.image.image_id == "npu-a3-cann90"
@@ -322,9 +319,8 @@ def test_target_filter_slices_profile(
 def test_internal_scope_selects_images_and_targets(
     config: CiConfig,
     facts: CiFacts,
-    source,
 ) -> None:
-    options = PlanOptions(ci_type="pull_request", git_source=source)
+    options = PlanOptions(ci_type="pull_request")
     selections, issues = _select_profile(
         config,
         facts,
@@ -349,7 +345,6 @@ def test_internal_scope_selects_images_and_targets(
 def test_required_images_support_unbound_containers(
     config: CiConfig,
     facts: CiFacts,
-    source,
 ) -> None:
     image = replace(config.runtime_images["npu-a3-cann90"], ref="")
     unbound = replace(
@@ -362,7 +357,6 @@ def test_required_images_support_unbound_containers(
     plan = _build_plan(
         unbound,
         facts,
-        source,
         image_bindings={"npu-a3-cann90": REF},
     )
     assert next(
@@ -375,7 +369,6 @@ def test_required_images_support_unbound_containers(
 def test_missing_container_binding_fails(
     config: CiConfig,
     facts: CiFacts,
-    source,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     image = replace(config.runtime_images["npu-a3-cann90"], ref="")
@@ -391,13 +384,12 @@ def test_missing_container_binding_fails(
 
     monkeypatch.setattr(planner, "resolve_image", fail_resolution)
     with pytest.raises(PlanError, match="registry unavailable"):
-        _build_plan(unbound, facts, source)
+        _build_plan(unbound, facts)
 
 
 def test_cpu_plan_does_not_resolve_unused_npu_container(
     config: CiConfig,
     facts: CiFacts,
-    source,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     image = replace(config.runtime_images["npu-a3-cann90"], ref="")
@@ -410,7 +402,7 @@ def test_cpu_plan_does_not_resolve_unused_npu_container(
         raise AssertionError("unused NPU image must not be resolved")
 
     monkeypatch.setattr(planner, "resolve_image", fail_resolution)
-    plan = _build_plan(unbound, facts, source, target_filter="cpu")
+    plan = _build_plan(unbound, facts, target_filter="cpu")
 
     assert {job.runtime.device for job in plan.jobs} == {"cpu"}
 
@@ -418,13 +410,11 @@ def test_cpu_plan_does_not_resolve_unused_npu_container(
 def test_image_binding_requires_full_digest(
     config: CiConfig,
     facts: CiFacts,
-    source,
 ) -> None:
     with pytest.raises(PlanError, match="repository@sha256"):
         _build_plan(
             config,
             facts,
-            source,
             image_bindings={"npu-a3-cann90": "registry.example/image@sha256:bad"},
         )
 
@@ -432,7 +422,6 @@ def test_image_binding_requires_full_digest(
 def test_build_plan_resolves_required_image(
     config: CiConfig,
     facts: CiFacts,
-    source,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     image = replace(config.runtime_images["npu-a3-cann90"], ref="")
@@ -448,7 +437,7 @@ def test_build_plan_resolves_required_image(
         ),
     )
 
-    plan = _build_plan(unbound, facts, source)
+    plan = _build_plan(unbound, facts)
     job = next(job for job in plan.jobs if job.runtime.device == "npu")
 
     assert job.runtime.image.ref == REF
@@ -457,9 +446,8 @@ def test_build_plan_resolves_required_image(
 def test_matrix_container_jobs_use_image_kind(
     config: CiConfig,
     facts: CiFacts,
-    source,
 ) -> None:
-    plan = _build_plan(config, facts, source)
+    plan = _build_plan(config, facts)
     matrices = matrix_outputs(plan, config)
     assert all(
         item["image_ref"]

@@ -30,13 +30,6 @@ class Diagnostic(Contract):
     message: str    # Human-readable explanation
 
 
-@dataclass(frozen=True)
-class GitSource(Contract):
-    repository: str  # Repository name or remote URL
-    git_ref: str     # Git branch, tag, or pull-request ref
-    commit_sha: str  # Exact Git commit SHA
-
-
 class DiagnosticError(ValueError):
     """Raised when a CI step reports one or more structured diagnostics."""
 

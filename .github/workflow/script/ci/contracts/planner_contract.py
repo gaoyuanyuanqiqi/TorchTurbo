@@ -11,7 +11,6 @@ from .base import (
     Contract,
     ContractError,
     Diagnostic,
-    GitSource,
     SCHEMA_VERSION,
 )
 from .image_contract import ResolvedImage
@@ -74,7 +73,6 @@ class Job(Contract):
 class ExecutionPlan(Contract):
     plan_id: str
     ci_type: str
-    git_source: GitSource
     jobs: tuple[Job, ...]
 
 

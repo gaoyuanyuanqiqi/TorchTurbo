@@ -332,10 +332,10 @@ tag 为 digest 引用。Image PR 和 manual workflow 可以通过 `--image-bindi
 framework 归一化：
 
 ```text
-msswift         -> swift
-swift           -> swift
-llamafactory_v0 -> lf
-llamafactory    -> lf
+msswift         -> msswift
+swift           -> msswift
+llamafactory_v0 -> llamafactory_v0
+llamafactory    -> llamafactory_v0
 ```
 
 当前解析顺序：
@@ -401,7 +401,6 @@ class Job:
 class ExecutionPlan:
     plan_id: str
     ci_type: str
-    git_source: GitSource
     jobs: tuple[Job, ...]
 ```
 

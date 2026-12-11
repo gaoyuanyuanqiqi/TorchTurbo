@@ -11,7 +11,6 @@ CI_SCRIPT_ROOT = ROOT / ".github/workflow/script"
 if str(CI_SCRIPT_ROOT) not in sys.path:
     sys.path.insert(0, str(CI_SCRIPT_ROOT))
 
-from ci.contracts.base import GitSource  # noqa: E402
 from ci.execution.producer.config import (  # noqa: E402
     CiConfig,
     ProfileSelection,
@@ -25,7 +24,6 @@ from ci.execution.producer.facts import (  # noqa: E402
 from ci.execution.producer.planner import (  # noqa: E402
     PlanOptions,
     build_plan,
-    resolve_git_source,
 )
 
 
@@ -51,16 +49,6 @@ def facts() -> CiFacts:
 
 
 @pytest.fixture(scope="session")
-def source(repo_root: Path) -> GitSource:
-    return resolve_git_source(
-        repo_root,
-        repository="example/torchturbo",
-        ref="refs/pull/123/head",
-        sha="0123456789abcdef0123456789abcdef01234567",
-    )
-
-
-@pytest.fixture(scope="session")
 def pr_profile(config: CiConfig) -> list[ProfileSelection]:
     return config.profiles["pull_request"]
 
@@ -71,14 +59,10 @@ def nightly_profile(config: CiConfig) -> list[ProfileSelection]:
 
 
 @pytest.fixture(scope="session")
-def pr_plan(config: CiConfig, facts: CiFacts, source: GitSource):
-    return build_plan(
-        config, facts, PlanOptions(ci_type="pull_request", git_source=source)
-    )
+def pr_plan(config: CiConfig, facts: CiFacts):
+    return build_plan(config, facts, PlanOptions(ci_type="pull_request"))
 
 
 @pytest.fixture(scope="session")
-def nightly_plan(config: CiConfig, facts: CiFacts, source: GitSource):
-    return build_plan(
-        config, facts, PlanOptions(ci_type="nightly", git_source=source)
-    )
+def nightly_plan(config: CiConfig, facts: CiFacts):
+    return build_plan(config, facts, PlanOptions(ci_type="nightly"))

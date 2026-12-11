@@ -20,6 +20,13 @@ from ...contracts.base import (
 from ...contracts.image_contract import IMAGE_KINDS
 from ...image.image_config import RuntimeImage
 
+FRAMEWORK_VENVS = {
+    "llamafactory_v0": "llamafactory_v0",
+    "llamafactory": "llamafactory_v0",
+    "msswift": "msswift",
+    "swift": "msswift",
+}
+
 
 class CiConfigError(DiagnosticError):
     """Raised when CI configuration or a cross-reference is invalid."""

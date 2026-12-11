@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 from typing import Iterable, Mapping
 
 from ... import repository_root
@@ -13,7 +11,6 @@ from ...contracts.base import (
     PROFILE_NAMES,
     Diagnostic,
     DiagnosticError,
-    GitSource,
 )
 from ...contracts.image_contract import ResolvedImage
 from ...contracts.planner_contract import (
@@ -31,18 +28,12 @@ from ...image.image_config import ImageError, RuntimeImage
 from ...image.registry import RegistryError
 from .config import (
     CiConfig,
+    FRAMEWORK_VENVS,
     OverrideConfig,
     RunnerConfig,
 )
 from .facts import CiFacts, IntegrationFact, PytestFact
 
-FRAMEWORK_ALIASES = {
-    "llamafactory_v0": "lf",
-    "llamafactory": "lf",
-    "lf": "lf",
-    "msswift": "swift",
-    "swift": "swift",
-}
 _DIGEST_REF = re.compile(r"[^@]+@sha256:[0-9a-f]{64}\Z")
 
 
@@ -55,7 +46,6 @@ class PlanOptions:
     """Invocation options that select and shape one execution plan."""
 
     ci_type: str
-    git_source: GitSource
     image_filter: str = ""
     target_filter: str = ""
     image_bindings: Mapping[str, str] = field(default_factory=dict)
@@ -122,8 +112,8 @@ def _runner_choice(
     return label, f"{target}/{capacity}"
 
 
-def _framework_key(framework: str | None) -> str | None:
-    return FRAMEWORK_ALIASES.get(framework, framework) if framework else None
+def _framework_venv_name(framework: str | None) -> str | None:
+    return FRAMEWORK_VENVS.get(framework, framework) if framework else None
 
 
 def _resolve_venv_name(
@@ -134,7 +124,7 @@ def _resolve_venv_name(
 ) -> str:
     if override is not None and override.venv is not None:
         return override.venv
-    framework = _framework_key(framework)
+    framework = _framework_venv_name(framework)
     combo = f"{model_type}_{framework}" if model_type and framework else ""
     return next(
         (name for name in (combo, framework, model_type, "default")
@@ -538,31 +528,6 @@ def _integration_jobs(
     return tuple(jobs), tuple(issues)
 
 
-def _git(root: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", *args],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result.stdout.strip() if result.returncode == 0 else ""
-
-
-def resolve_git_source(
-    root: Path,
-    *,
-    repository: str = "",
-    ref: str = "",
-    sha: str = "",
-) -> GitSource:
-    return GitSource(
-        repository or _git(root, "config", "--get", "remote.origin.url"),
-        ref or _git(root, "rev-parse", "--abbrev-ref", "HEAD"),
-        sha or _git(root, "rev-parse", "HEAD"),
-    )
-
-
 def _build_jobs(
     config: CiConfig,
     facts: CiFacts,
@@ -571,9 +536,11 @@ def _build_jobs(
     selections, issues = _select_profile(config, facts, options)
     if issues:
         return (), issues
+
     images, issues = _resolve_plan_images(config, options, selections)
     if issues:
         return (), issues
+
     pytest_jobs, pytest_issues = _pytest_jobs(config, selections, images)
     integration_jobs, integration_issues = _integration_jobs(
         config,
@@ -598,7 +565,6 @@ def build_plan(
     plan = ExecutionPlan(
         plan_id="",
         ci_type=options.ci_type,
-        git_source=options.git_source,
         jobs=jobs,
     )
     return replace(plan, plan_id=plan_digest(plan))

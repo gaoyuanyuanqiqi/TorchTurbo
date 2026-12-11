@@ -6,7 +6,6 @@ import argparse
 import json
 import os
 import sys
-from pathlib import Path
 
 from . import repository_root
 from .contracts.base import (
@@ -14,7 +13,6 @@ from .contracts.base import (
     SCHEMA_VERSION,
     Diagnostic,
     DiagnosticError,
-    GitSource,
 )
 from .contracts.planner_contract import ExecutionPlan, PlannerOutput
 from .tools.cli import (
@@ -63,17 +61,6 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--output", default="")
 
 
-def _resolve_git_source(root: Path) -> GitSource:
-    from .execution.producer.planner import resolve_git_source
-
-    return resolve_git_source(
-        root,
-        repository=os.environ.get("GITHUB_REPOSITORY", ""),
-        ref=os.environ.get("CI_SOURCE_REF") or os.environ.get("GITHUB_REF", ""),
-        sha=os.environ.get("CI_SOURCE_SHA", ""),
-    )
-
-
 def _parse_image_bindings(values: list[str]) -> dict[str, str]:
     bindings: dict[str, str] = {}
     for value in values:
@@ -118,7 +105,6 @@ def _run_plan(args: argparse.Namespace) -> int:
     try:
         options = PlanOptions(
             ci_type=args.ci_type,
-            git_source=_resolve_git_source(root),
             image_filter=args.image_filter,
             target_filter=args.target_filter,
             image_bindings=_parse_image_bindings(args.image_binding),

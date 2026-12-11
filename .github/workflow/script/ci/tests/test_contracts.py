@@ -43,7 +43,6 @@ def test_execution_plan_has_only_routing_metadata(pr_plan) -> None:
     assert set(pr_plan.to_dict()) == {
         "plan_id",
         "ci_type",
-        "git_source",
         "jobs",
     }
 

@@ -37,17 +37,17 @@ def test_venv_definitions_use_adapter_requirement_files(config: CiConfig) -> Non
     assert set(config.venvs) == {
         "default",
         "qwen4_exp",
-        "lf",
-        "swift",
-        "qwen4_exp_swift",
+        "llamafactory_v0",
+        "msswift",
+        "qwen4_exp_msswift",
     }
-    assert config.venvs["lf"].requirements == [
+    assert config.venvs["llamafactory_v0"].requirements == [
         ".github/workflow/script/ci/config/envs/llamafactory_v0.txt"
     ]
-    assert config.venvs["swift"].requirements == [
+    assert config.venvs["msswift"].requirements == [
         ".github/workflow/script/ci/config/envs/msswift.txt"
     ]
-    assert config.venvs["qwen4_exp_swift"].requirements == [
+    assert config.venvs["qwen4_exp_msswift"].requirements == [
         ".github/workflow/script/ci/config/envs/msswift.txt"
     ]
 
@@ -65,7 +65,7 @@ def test_tests_only_declare_timeouts_and_exceptions(config: CiConfig) -> None:
     }
     assert config.tests.pytest.overrides[
         "tests/unit_tests/models/bailing_moe_v3_vl/test_lf_image_parity.py"
-    ].venv == "lf"
+    ].venv == "llamafactory_v0"
     assert config.tests.integration.overrides == {}
 
 
