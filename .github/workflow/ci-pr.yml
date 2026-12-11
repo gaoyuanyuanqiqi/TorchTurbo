@@ -63,10 +63,10 @@ jobs:
   test-pipeline:
     name: Test Pipeline
     needs: dispatch
+    if: needs.dispatch.outputs.change_mode == 'code'
     uses: ./.github/workflows/ci-test-pipeline.yml
     with:
       ci_type: ${{ needs.dispatch.outputs.ci_type }}
-      change_mode: ${{ needs.dispatch.outputs.change_mode }}
       artifact_prefix: ci
 
   ci-gate:
@@ -80,6 +80,7 @@ jobs:
         env:
           DISPATCH_RESULT: ${{ needs.dispatch.result }}
           TEST_RESULT: ${{ needs.test-pipeline.result }}
+          CHANGE_MODE: ${{ needs.dispatch.outputs.change_mode }}
         run: |
           set -euo pipefail
           if [ "$DISPATCH_RESULT" != success ]; then
@@ -87,7 +88,11 @@ jobs:
             exit 1
           fi
           if [ "$TEST_RESULT" != success ]; then
-            echo "::error::test pipeline finished with result $TEST_RESULT"
-            exit 1
+            if [ "$CHANGE_MODE" != code ] && [ "$TEST_RESULT" = skipped ]; then
+              echo "test pipeline skipped for change_mode=$CHANGE_MODE"
+            else
+              echo "::error::test pipeline finished with result $TEST_RESULT"
+              exit 1
+            fi
           fi
           echo "CI gate passed" >> "$GITHUB_STEP_SUMMARY"

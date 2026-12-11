@@ -87,7 +87,6 @@ jobs:
     with:
       checkout_ref: refs/pull/${{ github.event.pull_request.number }}/head
       ci_type: pull_request
-      change_mode: code
       target_filter: cpu
       artifact_prefix: image-cpu-${{ github.run_id }}
 

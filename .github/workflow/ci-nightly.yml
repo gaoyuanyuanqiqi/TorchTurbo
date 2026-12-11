@@ -22,7 +22,6 @@ jobs:
     uses: ./.github/workflows/ci-test-pipeline.yml
     with:
       ci_type: nightly
-      change_mode: code
       artifact_prefix: nightly
 
   nightly-gate:

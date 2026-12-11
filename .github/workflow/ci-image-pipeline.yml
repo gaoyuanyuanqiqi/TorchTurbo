@@ -106,7 +106,6 @@ jobs:
     with:
       checkout_ref: ${{ inputs.checkout_ref }}
       ci_type: pull_request
-      change_mode: code
       target_filter: ${{ inputs.target }}
       image_filter: ${{ inputs.image_id }}
       image_binding: ${{ inputs.image_id }}=${{ needs.build.outputs.ref }}

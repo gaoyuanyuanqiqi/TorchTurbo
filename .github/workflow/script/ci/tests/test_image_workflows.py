@@ -52,14 +52,19 @@ def test_ci_routes_the_actual_change_mode_and_reports_one_gate(
     assert jobs["dispatch"]["outputs"]["change_mode"] == (
         "${{ steps.route.outputs.change_mode }}"
     )
+    assert jobs["test-pipeline"]["if"] == (
+        "needs.dispatch.outputs.change_mode == 'code'"
+    )
     assert jobs["test-pipeline"]["with"] == {
         "ci_type": "${{ needs.dispatch.outputs.ci_type }}",
-        "change_mode": "${{ needs.dispatch.outputs.change_mode }}",
         "artifact_prefix": "ci",
     }
     assert jobs["ci-gate"]["name"] == "ci-gate"
     assert jobs["ci-gate"]["needs"] == ["dispatch", "test-pipeline"]
     assert jobs["ci-gate"]["if"] == "always()"
+    gate_env = jobs["ci-gate"]["steps"][0]["env"]
+    assert gate_env["CHANGE_MODE"] == "${{ needs.dispatch.outputs.change_mode }}"
+    assert "skipped" in jobs["ci-gate"]["steps"][0]["run"]
 
 
 def test_image_pr_owns_cpu_precheck_build_and_candidate_tests(
@@ -88,7 +93,9 @@ def test_image_pipeline_passes_candidate_binding(repo_root: Path) -> None:
     assert pipeline["jobs"]["tests"]["with"]["image_binding"] == (
         "${{ inputs.image_id }}=${{ needs.build.outputs.ref }}"
     )
+    assert "change_mode" not in pipeline["jobs"]["tests"]["with"]
     assert "image_binding" in test_pipeline[True]["workflow_call"]["inputs"]
+    assert "change_mode" not in test_pipeline[True]["workflow_call"]["inputs"]
 
 
 def test_test_pipeline_uses_only_the_unified_cli(repo_root: Path) -> None:

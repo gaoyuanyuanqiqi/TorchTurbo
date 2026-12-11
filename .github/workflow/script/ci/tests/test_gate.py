@@ -9,15 +9,9 @@ from ci.contracts.executor_contract import (
     TaskEvidence,
     TaskResult,
 )
-from ci.contracts.planner_contract import PytestSpec
+from ci.contracts.planner_contract import PlannerOutput, PytestSpec, plan_digest
 from ci.execution.finalization import gate
 from ci.execution.finalization.gate import decide_plan, decide_planner_output
-from ci.execution.producer.planner import (
-    PlanOptions,
-    build_plan,
-    build_execution_plan,
-    build_planner_output,
-)
 from ci.tools.json_io import read_json, write_json
 
 
@@ -72,16 +66,9 @@ def test_all_jobs_pass(pr_plan) -> None:
     assert decision.failures == ()
 
 
-def test_docs_only_plan_passes_without_results(config, facts, source) -> None:
-    plan = build_plan(
-        config,
-        facts,
-        PlanOptions(
-            ci_type="pull_request",
-            git_source=source,
-            change_mode="docs_only",
-        ),
-    )
+def test_empty_plan_passes_without_results(pr_plan) -> None:
+    plan = replace(pr_plan, plan_id="", jobs=())
+    plan = replace(plan, plan_id=plan_digest(plan))
     decision = decide_plan(plan, [])
     assert decision.status == "passed"
     assert decision.summary == {
@@ -219,12 +206,8 @@ def test_integration_without_artifact_fails(pr_plan) -> None:
 
 
 def _plan_with_jobs(pr_plan, jobs):
-    return build_execution_plan(
-        ci_type=pr_plan.ci_type,
-        change_mode=pr_plan.change_mode,
-        git_source=pr_plan.git_source,
-        jobs=jobs,
-    )
+    plan = replace(pr_plan, plan_id="", jobs=tuple(jobs))
+    return replace(plan, plan_id=plan_digest(plan))
 
 
 def _route_job(source_job, source_task, runtime, suffix: str):
@@ -322,14 +305,24 @@ def test_same_pytest_file_on_same_image_route_fails(pr_plan) -> None:
 
 
 def test_failed_planner_output_fails(pr_plan) -> None:
-    output = build_planner_output(errors=())
+    output = PlannerOutput(
+        schema_version=SCHEMA_VERSION,
+        status="failed",
+        errors=(Diagnostic(
+            code="missing-plan",
+            location="planner",
+            message="planner produced no plan",
+        ),),
+    )
     decision = decide_planner_output(output)
     assert decision.status == "failed"
     assert decision.failures[0]["code"] == "planner-output-missing-plan"
 
 
 def test_planner_issue_path_is_not_a_task_id(pr_plan) -> None:
-    output = build_planner_output(
+    output = PlannerOutput(
+        schema_version=SCHEMA_VERSION,
+        status="failed",
         errors=(Diagnostic(
             code="lint",
             location=".github/workflow/script/ci/x.py",
@@ -344,7 +337,9 @@ def test_planner_issue_path_is_not_a_task_id(pr_plan) -> None:
 def _write_cli_inputs(tmp_path, plan, results):
     plan_path = tmp_path / "plan.json"
     results_dir = tmp_path / "results"
-    write_json(plan_path, build_planner_output(
+    write_json(plan_path, PlannerOutput(
+        schema_version=SCHEMA_VERSION,
+        status="ready",
         plan=plan,
     ).to_dict())
     for result in results:

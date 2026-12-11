@@ -11,10 +11,6 @@ on:
         required: false
         default: pull_request
         type: string
-      change_mode:
-        required: false
-        default: code
-        type: string
       artifact_prefix:
         required: true
         type: string
@@ -67,7 +63,6 @@ jobs:
         id: plan
         env:
           CI_TYPE: ${{ inputs.ci_type }}
-          CHANGE_MODE: ${{ inputs.change_mode }}
           TARGET_FILTER: ${{ inputs.target_filter }}
           IMAGE_FILTER: ${{ inputs.image_filter }}
           IMAGE_BINDING: ${{ inputs.image_binding }}
@@ -76,7 +71,6 @@ jobs:
           set -euo pipefail
           args=(
             --ci-type "$CI_TYPE"
-            --change-mode "$CHANGE_MODE"
             --output "$RUNNER_TEMP/ci-plan/plan.json"
           )
           if [ -n "$TARGET_FILTER" ]; then

@@ -401,12 +401,15 @@ class Job:
 class ExecutionPlan:
     plan_id: str
     ci_type: str
-    change_mode: str
     git_source: GitSource
     jobs: tuple[Job, ...]
 ```
 
 `plan_id` 是 Plan 内容的 digest。加载 Plan 时会重新计算并校验。
+
+`change_mode` 属于 workflow 路由信息，不属于 ExecutionPlan。由外层
+workflow 判断是否需要调用测试计划；Planner 只根据配置、facts 和过滤条件
+生成 jobs。
 
 Task 类型：
 

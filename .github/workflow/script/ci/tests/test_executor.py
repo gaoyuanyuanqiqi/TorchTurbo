@@ -10,13 +10,15 @@ from ci.execution.consumer import process
 from ci.execution.consumer import integration_job
 from ci.execution.consumer import pytest_job
 from ci.execution.consumer.runtime import device_probe
+from ci.contracts.base import SCHEMA_VERSION
 from ci.contracts.executor_contract import (
     Failure,
     load_job_result,
 )
-from ci.contracts.planner_contract import IntegrationSpec, PytestSpec
-from ci.execution.producer.planner import (
-    build_planner_output,
+from ci.contracts.planner_contract import (
+    IntegrationSpec,
+    PlannerOutput,
+    PytestSpec,
 )
 from ci.execution.consumer.runtime.venv_manager import Venv
 from ci.tools.json_io import write_json
@@ -340,7 +342,11 @@ def test_cli_failed_result_returns_nonzero(
     plan_path = tmp_path / "plan.json"
     output_path = tmp_path / "artifacts" / "job-result.json"
     job = next(item for item in pr_plan.jobs if item.kind == "pytest")
-    write_json(plan_path, build_planner_output(plan=pr_plan).to_dict())
+    write_json(plan_path, PlannerOutput(
+        schema_version=SCHEMA_VERSION,
+        status="ready",
+        plan=pr_plan,
+    ).to_dict())
     failed = executor._job_result(
         pr_plan,
         job,

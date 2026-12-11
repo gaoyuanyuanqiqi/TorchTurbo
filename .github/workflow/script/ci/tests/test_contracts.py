@@ -15,14 +15,22 @@ from ci.contracts.executor_contract import (
 )
 from ci.contracts.planner_contract import (
     IntegrationSpec,
+    PlannerOutput,
     load_planner_output,
 )
-from ci.execution.producer.planner import build_planner_output
 from ci.tools.json_io import write_json
 
 
+def _output(plan):
+    return PlannerOutput(
+        schema_version=SCHEMA_VERSION,
+        status="ready",
+        plan=plan,
+    )
+
+
 def test_plan_round_trip(tmp_path: Path, pr_plan) -> None:
-    output = build_planner_output(plan=pr_plan)
+    output = _output(pr_plan)
     path = tmp_path / "plan.json"
     write_json(path, output.to_dict())
     loaded = load_planner_output(path)
@@ -35,14 +43,13 @@ def test_execution_plan_has_only_routing_metadata(pr_plan) -> None:
     assert set(pr_plan.to_dict()) == {
         "plan_id",
         "ci_type",
-        "change_mode",
         "git_source",
         "jobs",
     }
 
 
 def test_planner_output_owns_the_schema_version(pr_plan) -> None:
-    output = build_planner_output(plan=pr_plan)
+    output = _output(pr_plan)
 
     payload = output.to_dict()
     assert payload["schema_version"] == SCHEMA_VERSION
@@ -56,7 +63,7 @@ def test_planner_output_owns_the_schema_version(pr_plan) -> None:
 
 
 def test_plan_rejects_unknown_field(tmp_path: Path, pr_plan) -> None:
-    output = build_planner_output(plan=pr_plan)
+    output = _output(pr_plan)
     value = output.to_dict()
     value["plan"]["unexpected"] = True
     path = tmp_path / "plan.json"
@@ -67,7 +74,7 @@ def test_plan_rejects_unknown_field(tmp_path: Path, pr_plan) -> None:
 
 def test_plan_rejects_tampered_plan_id(tmp_path: Path, pr_plan) -> None:
     broken = replace(pr_plan, plan_id="sha256:bad")
-    output = build_planner_output(plan=broken)
+    output = _output(broken)
     path = tmp_path / "plan.json"
     write_json(path, output.to_dict())
     with pytest.raises(ContractError, match="plan_id does not match"):

@@ -7,11 +7,16 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Iterable
 
 from . import repository_root
-from .contracts.base import PROFILE_NAMES, Diagnostic, GitSource
-from .contracts.planner_contract import CHANGE_MODES
+from .contracts.base import (
+    PROFILE_NAMES,
+    SCHEMA_VERSION,
+    Diagnostic,
+    DiagnosticError,
+    GitSource,
+)
+from .contracts.planner_contract import ExecutionPlan, PlannerOutput
 from .tools.cli import (
     append_github_output,
     read_lines,
@@ -31,7 +36,6 @@ def _parser() -> argparse.ArgumentParser:
     classify.add_argument("--changed-files", default="-")
 
     plan = commands.add_parser("plan", help="Build an execution plan.")
-    plan.add_argument("--change-mode", choices=CHANGE_MODES, default="code")
     plan.add_argument("--ci-type", choices=PROFILE_NAMES, default="pull_request")
     plan.add_argument("--image-binding", action="append", default=[], metavar="IMAGE_ID=DIGEST_REF")
     plan.add_argument("--image-filter", default="")
@@ -59,11 +63,6 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--output", default="")
 
 
-def _diagnostics(issues: Iterable[Diagnostic]) -> None:
-    for issue in issues:
-        print(f"{issue.location}: {issue.message}", file=sys.stderr)
-
-
 def _resolve_git_source(root: Path) -> GitSource:
     from .execution.producer.planner import resolve_git_source
 
@@ -80,9 +79,14 @@ def _parse_image_bindings(values: list[str]) -> dict[str, str]:
     for value in values:
         image_id, separator, digest_ref = value.partition("=")
         if not separator or not image_id or not digest_ref:
-            raise ValueError(
-                f"bad --image-binding {value!r}; expected IMAGE_ID=DIGEST_REF"
-            )
+            raise DiagnosticError([Diagnostic(
+                code="invalid-image-binding",
+                location="image_binding",
+                message=(
+                    f"bad --image-binding {value!r}; "
+                    "expected IMAGE_ID=DIGEST_REF"
+                ),
+            )])
         bindings[image_id] = digest_ref
     return bindings
 
@@ -100,41 +104,47 @@ def _run_classify(args: argparse.Namespace) -> int:
 
 
 def _run_plan(args: argparse.Namespace) -> int:
-    from .execution.producer.config import CiConfigError, load_config
-    from .execution.producer.facts import FactsError, load_facts
+    from .execution.producer.config import load_config
+    from .execution.producer.facts import load_facts
     from .execution.producer.matrix import github_outputs
     from .execution.producer.planner import (
-        PlanError,
         PlanOptions,
-        build_planner_output,
-        planner_output_for,
+        build_plan,
     )
 
     root = repository_root()
+    plan: ExecutionPlan | None = None
+    errors: tuple[Diagnostic, ...] = ()
     try:
         options = PlanOptions(
             ci_type=args.ci_type,
             git_source=_resolve_git_source(root),
-            change_mode=args.change_mode,
             image_filter=args.image_filter,
             target_filter=args.target_filter,
             image_bindings=_parse_image_bindings(args.image_binding),
         )
         config = load_config(root)
         facts = load_facts(root)
-        output = planner_output_for(config, facts, options)
-    except (CiConfigError, FactsError, PlanError, ValueError) as exc:
-        issues = exc.issues if hasattr(exc, "issues") else [
-            Diagnostic(code="invalid-cli", location="plan", message=str(exc))
-        ]
-        output = build_planner_output(errors=issues)
+        plan = build_plan(config, facts, options)
+    except Exception as exc:
+        print(f"::error::{exc}", file=sys.stderr)
+        errors = (Diagnostic(
+            code="plan-failed",
+            location="plan",
+            message=str(exc),
+        ),)
+    output = PlannerOutput(
+        schema_version=SCHEMA_VERSION,
+        status="ready" if not errors else "failed",
+        errors=errors,
+        plan=plan,
+    )
     write_json_output(args.output, output.to_dict(), emit_stdout=False)
-    if output.status != "ready" or output.plan is None:
-        _diagnostics(output.errors)
+    if plan is None:
         return 1
-    append_github_output(github_outputs(output.plan, config))
+    append_github_output(github_outputs(plan, config))
     if not (args.output or os.environ.get("GITHUB_OUTPUT")):
-        print(canonical_json(output.plan.to_dict()))
+        print(canonical_json(plan.to_dict()))
     return 0
 
 

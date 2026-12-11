@@ -24,7 +24,6 @@ from ci.execution.producer.facts import (  # noqa: E402
 )
 from ci.execution.producer.planner import (  # noqa: E402
     PlanOptions,
-    _profile,
     build_plan,
     resolve_git_source,
 )
@@ -63,12 +62,12 @@ def source(repo_root: Path) -> GitSource:
 
 @pytest.fixture(scope="session")
 def pr_profile(config: CiConfig) -> list[ProfileSelection]:
-    return _profile(config, "pull_request")
+    return config.profiles["pull_request"]
 
 
 @pytest.fixture(scope="session")
 def nightly_profile(config: CiConfig) -> list[ProfileSelection]:
-    return _profile(config, "nightly")
+    return config.profiles["nightly"]
 
 
 @pytest.fixture(scope="session")

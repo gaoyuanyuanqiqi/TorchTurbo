@@ -18,7 +18,6 @@ from .image_contract import ResolvedImage
 
 JOB_KINDS = ("pytest", "integration")
 PLANNER_OUTPUT_STATUSES = ("ready", "failed")
-CHANGE_MODES = ("code", "docs_only", "image")
 
 
 @dataclass(frozen=True)
@@ -75,7 +74,6 @@ class Job(Contract):
 class ExecutionPlan(Contract):
     plan_id: str
     ci_type: str
-    change_mode: str
     git_source: GitSource
     jobs: tuple[Job, ...]
 
@@ -104,8 +102,6 @@ def _validate_plan(plan: ExecutionPlan) -> None:
     expected = plan_digest(plan)
     if plan.plan_id != expected:
         _fail("plan.plan_id", f"does not match contents; expected {expected}")
-    if plan.change_mode not in CHANGE_MODES:
-        _fail("plan.change_mode", f"has unknown mode {plan.change_mode!r}")
     for index, job in enumerate(plan.jobs):
         if job.kind not in JOB_KINDS:
             _fail(f"plan.jobs[{index}].kind", f"has unknown kind {job.kind!r}")
