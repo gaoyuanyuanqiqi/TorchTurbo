@@ -1,5 +1,7 @@
 """Build GitHub Actions matrices from execution plans."""
 
+# Keep mixed Dockerfile/code validation exercises independent of matrix behavior.
+
 from __future__ import annotations
 
 import json
