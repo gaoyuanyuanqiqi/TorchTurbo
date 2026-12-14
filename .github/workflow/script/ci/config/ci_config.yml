@@ -62,7 +62,9 @@ profiles:
 
     - image: npu-a3-cann90
       pytest_dirs: [engine]
-      integration_cases: [base_suite/qwen3_5_moe/sft_2npu]
+      integration_cases:
+        - base_suite/bailing_v3/sft_16npu
+        - base_suite/qwen3_5_moe/sft_2npu
 
   nightly:
     - image: cpu-default

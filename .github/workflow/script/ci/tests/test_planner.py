@@ -99,9 +99,10 @@ def test_pull_request_profile(
 ) -> None:
     assert Counter(job.kind for job in pr_plan.jobs) == {
         "pytest": 4,
-        "integration": 2,
+        "integration": 3,
     }
     assert [job.id for job in pr_plan.jobs] == [
+        "integration-base-suite-bailing-v3-sft-16npu",
         "integration-base-suite-qwen3-5-moe-sft-2cpu",
         "integration-base-suite-qwen3-5-moe-sft-2npu",
         "pytest-cpu-cpu-default-default",
@@ -109,6 +110,12 @@ def test_pull_request_profile(
         "pytest-cpu-cpu-default-msswift",
         "pytest-npu-npu-a3-cann90-default",
     ]
+    bailing = next(
+        job for job in pr_plan.jobs
+        if job.id == "integration-base-suite-bailing-v3-sft-16npu"
+    )
+    assert bailing.runtime.ranks == 16
+    assert bailing.runtime.runner_label == "linux-aarch64-a3-800i-16"
     for job in pr_plan.jobs:
         if job.runtime.image.kind == "container":
             assert "@sha256:" in job.runtime.image.ref

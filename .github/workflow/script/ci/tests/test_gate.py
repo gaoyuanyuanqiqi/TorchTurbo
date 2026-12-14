@@ -61,8 +61,8 @@ def _results(plan) -> list[JobResult]:
 def test_all_jobs_pass(pr_plan) -> None:
     decision = decide_plan(pr_plan, _results(pr_plan))
     assert decision.status == "passed"
-    assert decision.summary["expected_jobs"] == 6
-    assert decision.summary["passed"] == 6
+    assert decision.summary["expected_jobs"] == 7
+    assert decision.summary["passed"] == 7
     assert decision.failures == ()
 
 

@@ -44,31 +44,10 @@ def test_local_paths_are_resolved_and_input_is_not_mutated(tmp_path: Path) -> No
     assert [item["source"] for item in evidence] == ["local", "local"]
 
 
-def test_ci_source_resolves_below_asset_root(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    root = tmp_path / "assets"
-    model = _model(root / "models" / "tiny")
-    monkeypatch.setenv("CI_ASSET_ROOT", str(root))
-
-    resolved, evidence = resolve_model_dataset_args(
-        {"model": {"source": "ci", "name": "models/tiny"}},
-        framework="swift",
-        root=tmp_path,
-    )
-
-    assert resolved["model"] == str(model)
-    assert evidence == ({"field": "model", "source": "ci", "path": str(model)},)
-
-
-def test_ci_source_requires_asset_root(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("CI_ASSET_ROOT", raising=False)
-
-    with pytest.raises(ModelDatasetError, match="CI_ASSET_ROOT"):
+def test_unknown_source_requires_a_remote_provider(tmp_path: Path) -> None:
+    with pytest.raises(ModelDatasetError, match="use a plain string for a local path"):
         resolve_model_dataset_args(
-            {"model": {"source": "ci", "name": "models/tiny"}},
+            {"model": {"source": "local", "path": "model"}},
             framework="swift",
             root=tmp_path,
         )
@@ -178,6 +157,34 @@ def test_modelscope_dataset_uses_file_pattern(
     assert resolved["dataset"] == str(data)
     assert calls[0]["allow_file_pattern"] == "science.jsonl"
     assert calls[0]["local_files_only"] is True
+
+
+def test_remote_file_must_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+
+    import huggingface_hub
+
+    monkeypatch.setattr(
+        huggingface_hub,
+        "snapshot_download",
+        lambda **kwargs: str(snapshot),
+    )
+    with pytest.raises(ModelDatasetError, match="remote file 'missing.jsonl' is missing"):
+        resolve_model_dataset_args(
+            {
+                "dataset": {
+                    "source": "huggingface",
+                    "repo": "example/dataset",
+                    "revision": "v1",
+                    "file": "missing.jsonl",
+                }
+            },
+            framework="swift",
+            root=tmp_path,
+        )
 
 
 def test_remote_source_uses_configured_fallback(

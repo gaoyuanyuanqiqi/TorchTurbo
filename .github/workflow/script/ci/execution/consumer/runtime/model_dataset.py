@@ -6,9 +6,8 @@ import os
 from pathlib import Path
 from typing import Any, Mapping
 
-CI_ROOT_ENV = "CI_ASSET_ROOT"
 DOWNLOAD_ENV = "CI_MODEL_DATASET_DOWNLOAD"
-SOURCES = {"local", "ci", "huggingface", "modelscope"}
+REMOTE_SOURCES = {"huggingface", "modelscope"}
 TRUE_VALUES = {"1", "true", "yes", "on"}
 
 
@@ -133,24 +132,11 @@ def _resolve_spec(
     env: Mapping[str, str],
 ) -> tuple[Path, str, str | None]:
     source = str(spec.get("source", "")).lower()
-    if source not in SOURCES:
-        raise ModelDatasetError(f"{field}.source must be one of {sorted(SOURCES)}")
-    if source == "local":
-        path = spec.get("path")
-        if not path:
-            raise ModelDatasetError(f"{field}.path is required for source=local")
-        return _local_path(str(path), root=root, field=field), source, None
-    if source == "ci":
-        raw_root, name = env.get(CI_ROOT_ENV), spec.get("name")
-        if not raw_root:
-            raise ModelDatasetError(f"{field}: {CI_ROOT_ENV} is required for source=ci")
-        if not name:
-            raise ModelDatasetError(f"{field}.name is required for source=ci")
-        relative = Path(str(name))
-        if relative.is_absolute() or ".." in relative.parts:
-            raise ModelDatasetError(f"{field}.name must stay below {CI_ROOT_ENV}")
-        path = Path(raw_root).expanduser().resolve() / relative
-        return _local_path(str(path), root=root, field=field), source, None
+    if source not in REMOTE_SOURCES:
+        raise ModelDatasetError(
+            f"{field}.source must be one of {sorted(REMOTE_SOURCES)}; "
+            "use a plain string for a local path"
+        )
 
     repo, revision = spec.get("repo"), spec.get("revision")
     if not repo:
@@ -227,4 +213,6 @@ def _remote_file(result: Path, filename: str | None) -> Path:
     if filename is None:
         return result
     candidate = result / filename
-    return candidate if candidate.is_file() else result
+    if candidate.is_file():
+        return candidate
+    raise ModelDatasetError(f"remote file {filename!r} is missing from {result}")

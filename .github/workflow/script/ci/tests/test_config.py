@@ -75,6 +75,7 @@ def test_profiles_select_directories_and_cases(config: CiConfig) -> None:
     assert pr[1].image == "npu-a3-cann90"
     assert pr[1].pytest_dirs == ["engine"]
     assert pr[1].integration_cases == [
+        "base_suite/bailing_v3/sft_16npu",
         "base_suite/qwen3_5_moe/sft_2npu"
     ]
     assert all(
