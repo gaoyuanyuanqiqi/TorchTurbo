@@ -135,6 +135,7 @@ def _run_plan(args: argparse.Namespace) -> int:
 
 
 def _run_image_plan(args: argparse.Namespace) -> int:
+    from .tools.changed_files import has_code_changes
     from .image.select_images import select_images
 
     changed = read_lines(args.changed_files)
@@ -142,13 +143,15 @@ def _run_image_plan(args: argparse.Namespace) -> int:
         repository_root(),
         changed_files=changed,
     )
-    matrix = {"include": [{"image_id": spec.image_id, "target": spec.target}
-                          for spec in specs]}
+    matrix = {"include": [{"image_id": spec.image_id} for spec in specs]}
     write_json_output(args.output, matrix)
     append_github_output({
         "image_jobs": json.dumps(matrix, separators=(",", ":")),
         "image_count": len(specs),
         "images": ",".join(spec.image_id for spec in specs),
+        "change_scope": (
+            "image_with_code" if has_code_changes(changed) else "image_only"
+        ),
     })
     return 0
 

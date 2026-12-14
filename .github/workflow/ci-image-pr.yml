@@ -2,12 +2,7 @@ name: CI Image PR
 
 on:
   pull_request_target:
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - ready_for_review
-      - labeled
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     branches: [main]
     paths:
       - "docker/**/Dockerfile*"
@@ -16,10 +11,6 @@ permissions:
   contents: read
   actions: read
   pull-requests: read
-
-defaults:
-  run:
-    shell: bash
 
 concurrency:
   group: ci-image-pr-${{ github.event.pull_request.number }}
@@ -51,6 +42,7 @@ jobs:
       image_jobs: ${{ steps.images.outputs.image_jobs || '[]' }}
       image_count: ${{ steps.images.outputs.image_count || '0' }}
       images: ${{ steps.images.outputs.images || '' }}
+      change_scope: ${{ steps.images.outputs.change_scope || 'image_only' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,29 +62,27 @@ jobs:
           git diff --name-only --diff-filter=AM --no-renames \
             "$BASE_SHA...HEAD" > "$changed"
           change_mode=$(
-            python3 -m ci classify \
-              --changed-files "$changed"
+            python3 -m ci classify --changed-files "$changed"
           )
           if [ "$change_mode" != image ]; then
             echo "::error::image entry requires image mode; got $change_mode"
             exit 1
           fi
-          python3 -m ci image plan \
-            --changed-files "$changed"
+          python3 -m ci image plan  --changed-files "$changed"
 
   cpu-precheck:
     name: CPU precheck
     needs: dispatch
+    if: needs.dispatch.outputs.change_scope == 'image_with_code'
     uses: ./.github/workflows/ci-test-pipeline.yml
     with:
       checkout_ref: refs/pull/${{ github.event.pull_request.number }}/head
-      ci_type: pull_request
       target_filter: cpu
       artifact_prefix: image-cpu-${{ github.run_id }}
 
   image:
     name: Image ${{ matrix.image_id }}
-    needs: [dispatch, cpu-precheck]
+    needs: dispatch
     if: needs.dispatch.outputs.image_count != '0'
     strategy:
       fail-fast: false
@@ -102,7 +92,6 @@ jobs:
     uses: ./.github/workflows/ci-image-pipeline.yml
     with:
       image_id: ${{ matrix.image_id }}
-      target: ${{ matrix.target }}
       checkout_ref: refs/pull/${{ github.event.pull_request.number }}/head
     secrets:
       SWR_USERNAME: ${{ secrets.SWR_USERNAME }}
@@ -123,23 +112,28 @@ jobs:
           CPU_RESULT: ${{ needs.cpu-precheck.result }}
           IMAGE_RESULT: ${{ needs.image.result }}
           IMAGES: ${{ needs.dispatch.outputs.images }}
+          CHANGE_SCOPE: ${{ needs.dispatch.outputs.change_scope }}
         run: |
           set -euo pipefail
-          if [ "$IMAGE_COUNT" -le 0 ]; then
-            echo "::error::no image was selected"
-            exit 1
+          fail() { echo "::error::$*"; exit 1; }
+
+          [ "$IMAGE_COUNT" -gt 0 ] || fail "no image was selected"
+
+          [ "$APPROVAL_RESULT" = success ] || \
+            fail "approval finished with result $APPROVAL_RESULT"
+
+          [ "$DISPATCH_RESULT" = success ] || \
+            fail "dispatch finished with result $DISPATCH_RESULT"
+
+          [ "$IMAGE_RESULT" = success ] || \
+            fail "image finished with result $IMAGE_RESULT"
+
+          if [ "$CHANGE_SCOPE" = image_with_code ]; then
+            [ "$CPU_RESULT" = success ] || \
+              fail "cpu-precheck finished with result $CPU_RESULT"
+          else
+            [ "$CPU_RESULT" = skipped ] || \
+              fail "image-only changes must skip cpu-precheck; got $CPU_RESULT"
           fi
-          for entry in \
-            "approval=$APPROVAL_RESULT" \
-            "dispatch=$DISPATCH_RESULT" \
-            "cpu-precheck=$CPU_RESULT" \
-            "image=$IMAGE_RESULT"
-          do
-            name=${entry%%=*}
-            result=${entry#*=}
-            if [ "$result" != success ]; then
-              echo "::error::$name finished with result $result"
-              exit 1
-            fi
-          done
+
           echo "Validated images: $IMAGES" >> "$GITHUB_STEP_SUMMARY"

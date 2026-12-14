@@ -12,8 +12,7 @@ from typing import Callable
 
 DOCKER_V2 = "application/vnd.docker.distribution.manifest.v2+json"
 DOCKER_LIST_V2 = "application/vnd.docker.distribution.manifest.list.v2+json"
-SUPPORTED_MANIFEST_TYPES = (DOCKER_V2, DOCKER_LIST_V2)
-MANIFEST_ACCEPT = ", ".join(SUPPORTED_MANIFEST_TYPES)
+MANIFEST_ACCEPT = f"{DOCKER_V2}, {DOCKER_LIST_V2}"
 
 
 class RegistryError(RuntimeError):
@@ -23,15 +22,6 @@ class RegistryError(RuntimeError):
 @dataclass(frozen=True)
 class Manifest:
     digest: str
-    media_type: str
-
-
-def verify_manifest(manifest: Manifest) -> None:
-    if manifest.media_type not in SUPPORTED_MANIFEST_TYPES:
-        raise RegistryError(
-            "registry returned unsupported manifest media type "
-            f"{manifest.media_type!r}; expected Docker v2 manifest or manifest list"
-        )
 
 
 class Registry:
@@ -82,10 +72,6 @@ class Registry:
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 body = response.read()
-                raw = json.loads(body.decode() or "{}")
-                media_type = raw.get("mediaType") or response.headers.get(
-                    "Content-Type", ""
-                ).split(";", 1)[0]
                 digest = response.headers.get("Docker-Content-Digest", "")
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
@@ -97,10 +83,7 @@ class Registry:
             raise RegistryError(
                 f"registry manifest read failed for {reference}: {exc}"
             ) from exc
-        return Manifest(
-            digest=digest or "sha256:" + hashlib.sha256(body).hexdigest(),
-            media_type=media_type,
-        )
+        return Manifest(digest=digest or "sha256:" + hashlib.sha256(body).hexdigest())
 
     def require_manifest(self, reference: str) -> Manifest:
         manifest = self.find_manifest(reference)

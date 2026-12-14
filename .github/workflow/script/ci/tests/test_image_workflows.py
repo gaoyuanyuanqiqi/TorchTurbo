@@ -73,9 +73,16 @@ def test_image_pr_owns_cpu_precheck_build_and_candidate_tests(
     document = _workflow(repo_root, "ci-image-pr.yml")
     jobs = document["jobs"]
 
+    assert jobs["dispatch"]["outputs"]["change_scope"] == (
+        "${{ steps.images.outputs.change_scope || 'image_only' }}"
+    )
+    assert jobs["cpu-precheck"]["if"] == (
+        "needs.dispatch.outputs.change_scope == 'image_with_code'"
+    )
     assert jobs["cpu-precheck"]["uses"] == ("./.github/workflows/ci-test-pipeline.yml")
     assert jobs["cpu-precheck"]["with"]["target_filter"] == "cpu"
-    assert jobs["image"]["needs"] == ["dispatch", "cpu-precheck"]
+    assert "ci_type" not in jobs["cpu-precheck"]["with"]
+    assert jobs["image"]["needs"] == "dispatch"
     assert jobs["image"]["uses"] == ("./.github/workflows/ci-image-pipeline.yml")
     assert jobs["image-gate"]["name"] == "image-gate"
     assert jobs["image-gate"]["needs"] == [
@@ -84,6 +91,10 @@ def test_image_pr_owns_cpu_precheck_build_and_candidate_tests(
         "cpu-precheck",
         "image",
     ]
+    gate = jobs["image-gate"]["steps"][0]["run"]
+    assert 'fail() { echo "::error::$*"; exit 1; }' in gate
+    assert 'if [ "$CHANGE_SCOPE" = image_with_code ]' in gate
+    assert 'fail "image-only changes must skip cpu-precheck' in gate
 
 
 def test_image_pipeline_passes_candidate_binding(repo_root: Path) -> None:
@@ -96,6 +107,18 @@ def test_image_pipeline_passes_candidate_binding(repo_root: Path) -> None:
     assert "change_mode" not in pipeline["jobs"]["tests"]["with"]
     assert "image_binding" in test_pipeline[True]["workflow_call"]["inputs"]
     assert "change_mode" not in test_pipeline[True]["workflow_call"]["inputs"]
+
+
+def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> None:
+    pipeline = _workflow(repo_root, "ci-image-pipeline.yml")
+
+    assert pipeline["jobs"]["build"]["runs-on"] == (
+        "${{ vars.CI_IMAGE_RUNNER || 'ubuntu-22.04-arm' }}"
+    )
+    assert "runner" not in pipeline[True]["workflow_call"]["inputs"]
+    assert "target" not in pipeline[True]["workflow_call"]["inputs"]
+    assert "target_filter" not in pipeline["jobs"]["tests"]["with"]
+    assert "ci_type" not in pipeline["jobs"]["tests"]["with"]
 
 
 def test_test_pipeline_uses_only_the_unified_cli(repo_root: Path) -> None:

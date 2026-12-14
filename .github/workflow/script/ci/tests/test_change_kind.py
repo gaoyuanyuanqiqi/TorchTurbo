@@ -5,6 +5,7 @@ from pathlib import Path
 from ci.tools.changed_files import (
     ChangeKind,
     classify_changes,
+    has_code_changes,
 )
 from ci.cli import main
 
@@ -51,3 +52,15 @@ def test_cli_missing_file_fails_closed(tmp_path: Path, capsys) -> None:
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "cannot read changed-file list" in captured.err
+
+
+def test_has_code_changes_ignores_images_and_docs() -> None:
+    assert not has_code_changes(["docker/npu/Dockerfile_aarch64"])
+    assert not has_code_changes([
+        "docker/npu/Dockerfile_aarch64",
+        "docs/design.md",
+    ])
+    assert has_code_changes([
+        "docker/npu/Dockerfile_aarch64",
+        ".github/workflow/script/ci/cli.py",
+    ])

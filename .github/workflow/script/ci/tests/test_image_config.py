@@ -210,8 +210,20 @@ def test_changed_image_selection_and_cli_matrix(
         "--changed-files", str(changed),
         "--output", str(output),
     ]) == 0
-    assert '"image_id": "npu-a3-cann90"' in output.read_text(encoding="utf-8")
-    assert "image_count=1" in github_output.read_text(encoding="utf-8")
+    matrix = output.read_text(encoding="utf-8")
+    assert '"image_id": "npu-a3-cann90"' in matrix
+    assert '"target"' not in matrix
+    evidence = github_output.read_text(encoding="utf-8")
+    assert "image_count=1" in evidence
+    assert "change_scope=image_only" in evidence
+
+    changed.write_text(f"{dockerfile}\ncli.py\n", encoding="utf-8")
+    assert cli.main([
+        "image", "plan",
+        "--changed-files", str(changed),
+        "--output", str(output),
+    ]) == 0
+    assert "change_scope=image_with_code" in github_output.read_text(encoding="utf-8")
 
 
 def test_split_reference_supports_registry_ports() -> None:

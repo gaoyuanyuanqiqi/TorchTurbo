@@ -40,6 +40,15 @@ def is_dockerfile_path(path: str) -> bool:
     return parsed.parts[0] == IMAGE_ROOT and parsed.name.startswith("Dockerfile")
 
 
+def has_code_changes(paths: Iterable[str]) -> bool:
+    """Return whether any non-image, non-doc file changed."""
+    return any(
+        not is_dockerfile_path(path) and not is_docs_path(path)
+        for path in paths
+        if path.strip()
+    )
+
+
 class ChangeKind(str, Enum):
     """Change kind selected from repository changes."""
 

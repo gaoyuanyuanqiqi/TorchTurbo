@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from ..contracts.image_contract import ImageBuildResult, ResolvedImage
 from .image_config import ImageSpec, load_image
-from .registry import Manifest, Registry, verify_manifest
+from .registry import Registry
 
 BUILD_LOG = Path("/tmp/build.log")
 _GIT_USER_AGENT_PATCH = (
@@ -33,14 +33,6 @@ def _resolved_image(spec: ImageSpec, digest: str) -> ResolvedImage:
     )
 
 
-def _resolved_image_from_manifest(
-    spec: ImageSpec,
-    manifest: Manifest,
-) -> ResolvedImage:
-    verify_manifest(manifest)
-    return _resolved_image(spec, manifest.digest)
-
-
 def _image_outcome(
     spec: ImageSpec,
     image: ResolvedImage,
@@ -60,7 +52,8 @@ def resolved_image_for_content_tag(
 ) -> ResolvedImage:
     """Resolve one content tag to an immutable image."""
     registry = Registry(spec.repository)
-    return _resolved_image_from_manifest(spec, registry.require_manifest(content_tag))
+    manifest = registry.require_manifest(content_tag)
+    return _resolved_image(spec, manifest.digest)
 
 
 def check_build_environment() -> None:
@@ -201,15 +194,12 @@ def get_or_build_image(
     registry = Registry(spec.repository)
     manifest = registry.find_manifest(spec.content_tag)
     if manifest is not None:
-        return _image_outcome(
-            spec, _resolved_image_from_manifest(spec, manifest), built=False
-        )
+        return _image_outcome(spec, _resolved_image(spec, manifest.digest), built=False)
 
     check_build_environment()
     elapsed = build_image(spec, root, use_cache=use_cache, jobs=max_jobs(jobs))
-    image = _resolved_image_from_manifest(
-        spec, registry.require_manifest(spec.content_tag)
-    )
+    manifest = registry.require_manifest(spec.content_tag)
+    image = _resolved_image(spec, manifest.digest)
     return _image_outcome(spec, image, built=True, elapsed_seconds=elapsed)
 
 

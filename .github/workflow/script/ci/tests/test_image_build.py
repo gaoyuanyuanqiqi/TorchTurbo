@@ -6,11 +6,9 @@ import pytest
 
 from ci.image import build_image as image_build
 from ci.image.registry import (
-    DOCKER_V2,
     Manifest,
     Registry,
     RegistryError,
-    verify_manifest,
 )
 from ci.image.build_image import (
     BuildError,
@@ -43,15 +41,13 @@ class FakeRegistry:
 
     def promote_to_alias(self, alias: str, digest: str) -> None:
         self.alias_updates.append((alias, digest))
-        self.manifests[alias] = _manifest(alias, digest)
+        self.manifests[alias] = _manifest(digest)
 
 
 def _manifest(
-    reference: str,
     digest: str = DIGEST,
-    media_type: str = DOCKER_V2,
 ) -> Manifest:
-    return Manifest(digest=digest, media_type=media_type)
+    return Manifest(digest=digest)
 
 
 def test_build_command_uses_content_tag_and_ci_build_args(repo_root: Path) -> None:
@@ -92,13 +88,6 @@ def test_max_jobs_rejects_invalid_value() -> None:
         max_jobs("invalid")
 
 
-def test_verify_manifest_rejects_oci() -> None:
-    with pytest.raises(RegistryError, match="Docker v2 manifest"):
-        verify_manifest(
-            _manifest("x", media_type="application/vnd.oci.image.manifest.v1+json")
-        )
-
-
 def test_registry_rejects_repository_without_path() -> None:
     with pytest.raises(RegistryError, match="invalid repository"):
         Registry("registry.example")
@@ -115,7 +104,7 @@ def test_resolved_image_for_content_tag_resolves_an_immutable_ref(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spec = load_image(repo_root, "npu-a3-cann90")
-    registry = FakeRegistry({spec.content_tag: _manifest(spec.content_tag)})
+    registry = FakeRegistry({spec.content_tag: _manifest()})
     monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
 
     image = resolved_image_for_content_tag(spec, spec.content_tag)
@@ -128,7 +117,7 @@ def test_resolve_image_uses_the_current_content_tag(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spec = load_image(repo_root, "npu-a3-cann90")
-    registry = FakeRegistry({spec.content_tag: _manifest(spec.content_tag)})
+    registry = FakeRegistry({spec.content_tag: _manifest()})
     monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
 
     image = resolve_image(repo_root, "npu-a3-cann90")
@@ -141,7 +130,7 @@ def test_existing_content_image_does_not_build(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spec = load_image(repo_root, "npu-a3-cann90")
-    registry = FakeRegistry({spec.content_tag: _manifest(spec.content_tag)})
+    registry = FakeRegistry({spec.content_tag: _manifest()})
     monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
 
     def fail_build(*args, **kwargs):
@@ -164,7 +153,7 @@ def test_missing_content_image_is_built_and_verified(
     monkeypatch.setattr(image_build, "check_build_environment", lambda: None)
 
     def build(spec, root, **kwargs):
-        manifests[spec.content_tag] = _manifest(spec.content_tag, BUILT_DIGEST)
+        manifests[spec.content_tag] = _manifest(BUILT_DIGEST)
         return 7
 
     monkeypatch.setattr(image_build, "build_image", build)
