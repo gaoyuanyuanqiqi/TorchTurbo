@@ -29,12 +29,9 @@ def _failure(
     code: str, detail: str, *, job_id: str = "", task_id: str = "", path: str = ""
 ) -> dict[str, Any]:
     value = {"code": code, "detail": detail}
-    if job_id:
-        value["job_id"] = job_id
-    if task_id:
-        value["task_id"] = task_id
-    if path:
-        value["path"] = path
+    value.update((name, item) for name, item in (
+        ("job_id", job_id), ("task_id", task_id), ("path", path),
+    ) if item)
     return value
 
 
@@ -58,20 +55,19 @@ def _plan_failures(plan: ExecutionPlan) -> list[dict[str, Any]]:
 
 def _task_results(job: Job, result: JobResult) -> tuple[dict[str, TaskResult], list[dict[str, Any]]]:
     expected = {task.id for task in job.tasks}
-    actual: dict[str, TaskResult] = {}
+    actual = {task.id: task for task in result.tasks}
     failures: list[dict[str, Any]] = []
-    for task in result.tasks:
-        if task.id in actual:
+    for task_id, count in Counter(task.id for task in result.tasks).items():
+        if count > 1:
             failures.append(_failure(
                 "duplicate-task-result", "duplicate task result",
-                job_id=job.id, task_id=task.id,
+                job_id=job.id, task_id=task_id,
             ))
-        elif task.id not in expected:
+        elif task_id not in expected:
             failures.append(_failure(
                 "unknown-task-result", "task result is not in plan",
-                job_id=job.id, task_id=task.id,
+                job_id=job.id, task_id=task_id,
             ))
-        actual[task.id] = task
     return actual, failures
 
 
@@ -104,12 +100,16 @@ def _passed_failures(job: Job, result: JobResult, actual: dict[str, TaskResult])
 
 def _result_failures(plan: ExecutionPlan, job: Job, result: JobResult) -> list[dict[str, Any]]:
     failures: list[dict[str, Any]] = []
+
+    def add(code: str, detail: str) -> None:
+        failures.append(_failure(code, detail, job_id=job.id))
+
     if result.plan_id != plan.plan_id:
-        failures.append(_failure("result-plan-id", "result plan_id differs from Plan", job_id=job.id))
+        add("result-plan-id", "result plan_id differs from Plan")
     if result.kind != job.kind:
-        failures.append(_failure("result-kind", "result kind differs from Plan", job_id=job.id))
+        add("result-kind", "result kind differs from Plan")
     if result.runtime.to_dict() != job.runtime.to_dict():
-        failures.append(_failure("result-runtime", "result runtime differs from Plan", job_id=job.id))
+        add("result-runtime", "result runtime differs from Plan")
     actual, task_failures = _task_results(job, result)
     failures.extend(task_failures)
     if result.status == "passed":
@@ -117,23 +117,14 @@ def _result_failures(plan: ExecutionPlan, job: Job, result: JobResult) -> list[d
     elif result.status == "failed" and result.failure is None and not any(
         task.status == "failed" and task.failure is not None for task in result.tasks
     ):
-        failures.append(_failure("failed-detail", "failed result has no failure evidence", job_id=job.id))
+        add("failed-detail", "failed result has no failure evidence")
     return failures
-
-
-def _empty_summary() -> dict[str, int]:
-    return dict.fromkeys(
-        ("expected_jobs", "reported_jobs", "passed", "failed", "missing", "unexpected"), 0
-    )
 
 
 def _decision(plan_id: str, failures: list[dict[str, Any]], summary: dict[str, int]) -> GateDecision:
     return GateDecision(
-        schema_version=SCHEMA_VERSION,
-        plan_id=plan_id,
-        status="passed" if not failures else "failed",
-        summary=summary,
-        failures=tuple(failures),
+        SCHEMA_VERSION, plan_id, "passed" if not failures else "failed",
+        summary, tuple(failures),
     )
 
 
@@ -180,15 +171,16 @@ def decide_plan(plan: ExecutionPlan, results: list[JobResult]) -> GateDecision:
 
 def decide_planner_output(output: PlannerOutput) -> GateDecision:
     """Turn a failed PlannerOutput into a failed GateDecision."""
-    if output.status == "ready" and output.plan is not None:
-        return decide_plan(output.plan, [])
     failures = [
         _failure(f"planner-output-{issue.code}", issue.message, path=issue.location)
         for issue in output.errors
     ] or [_failure(
         "planner-output-not-ready", f"planner output status is {output.status!r}, not 'ready'"
     )]
-    return _decision(output.plan.plan_id if output.plan else "", failures, _empty_summary())
+    summary = dict.fromkeys(
+        ("expected_jobs", "reported_jobs", "passed", "failed", "missing", "unexpected"), 0
+    )
+    return _decision(output.plan.plan_id if output.plan else "", failures, summary)
 
 
 def _load_results(path: Path | None) -> list[JobResult]:
@@ -207,8 +199,8 @@ def render_summary(decision: GateDecision) -> str:
         f"## CI Gate: {decision.status}", "",
         "| expected | reported | passed | failed | missing | unexpected |",
         "|---:|---:|---:|---:|---:|---:|",
-        f"| {summary['expected_jobs']} | {summary['reported_jobs']} | {summary['passed']} | "
-        f"{summary['failed']} | {summary['missing']} | {summary['unexpected']} |",
+        "| {expected_jobs} | {reported_jobs} | {passed} | {failed} | "
+        "{missing} | {unexpected} |".format(**summary),
     ]
     if decision.failures:
         lines += ["", "### Failures", ""]
@@ -228,14 +220,13 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     try:
         output = load_planner_output(Path(args.plan))
-        if output.status != "ready":
-            decision = decide_planner_output(output)
-        elif output.plan is None:
-            raise ContractError("ready planner output has no plan")
-        else:
+        if output.status == "ready":
+            assert output.plan is not None
             decision = decide_plan(
                 output.plan, _load_results(Path(args.results) if args.results else None)
             )
+        else:
+            decision = decide_planner_output(output)
     except (ContractError, OSError) as exc:
         print(f"::error::{exc}", file=sys.stderr)
         return 2
