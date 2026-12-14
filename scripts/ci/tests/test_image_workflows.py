@@ -103,55 +103,83 @@ def test_ci_routes_the_actual_change_mode_and_reports_one_gate(
     assert "skipped" in jobs["ci-gate"]["steps"][0]["run"]
 
 
-def test_image_pr_owns_cpu_precheck_build_and_candidate_tests(
+def test_image_pr_owns_build_and_candidate_tests(
     repo_root: Path,
 ) -> None:
     document = _workflow(repo_root, "ci-image-pr.yml")
     jobs = document["jobs"]
 
-    assert jobs["dispatch"]["outputs"]["change_scope"] == (
-        "${{ steps.images.outputs.change_scope || 'image_only' }}"
+    assert jobs["dispatch"]["outputs"]["test_targets"] == (
+        "${{ steps.images.outputs.test_targets || '' }}"
     )
-    assert jobs["cpu-precheck"]["if"] == (
-        "needs.dispatch.outputs.change_scope == 'image_with_code'"
-    )
-    assert jobs["cpu-precheck"]["uses"] == ("./.github/workflows/ci-test-pipeline.yml")
-    assert jobs["cpu-precheck"]["with"]["target_filter"] == "cpu"
-    assert "ci_type" not in jobs["cpu-precheck"]["with"]
-    assert jobs["image"]["needs"] == "dispatch"
-    assert jobs["image"]["uses"] == ("./.github/workflows/ci-image-pipeline.yml")
-    assert jobs["image"]["strategy"]["matrix"]["include"] == (
+    assert "cpu-precheck" not in jobs
+    assert jobs["image-build"]["needs"] == "dispatch"
+    assert jobs["image-build"]["uses"] == ("./.github/workflows/ci-image-pipeline.yml")
+    assert jobs["image-build"]["strategy"]["matrix"]["include"] == (
         "${{ fromJSON(needs.dispatch.outputs.image_jobs) }}"
     )
+    assert jobs["candidate-tests"]["needs"] == ["dispatch", "image-build"]
+    assert jobs["candidate-tests"]["uses"] == (
+        "./.github/workflows/ci-test-pipeline.yml"
+    )
+    assert "strategy" not in jobs["candidate-tests"]
+    assert jobs["candidate-tests"]["with"] == {
+        "checkout_ref": "refs/pull/${{ github.event.pull_request.number }}/head",
+        "target_filter": "${{ needs.dispatch.outputs.test_targets }}",
+        "image_results_pattern": "ci-image-result-*",
+        "artifact_prefix": "image-tests",
+    }
     assert jobs["image-gate"]["name"] == "image-gate"
     assert jobs["image-gate"]["needs"] == [
         "approval",
         "dispatch",
-        "cpu-precheck",
-        "image",
+        "image-build",
+        "candidate-tests",
     ]
+    gate_env = jobs["image-gate"]["steps"][0]["env"]
+    assert gate_env["IMAGE_RESULT"] == "${{ needs.image-build.result }}"
+    assert gate_env["CANDIDATE_RESULT"] == "${{ needs.candidate-tests.result }}"
+    assert "CPU_RESULT" not in gate_env
     gate = jobs["image-gate"]["steps"][0]["run"]
     assert 'fail() { echo "::error::$*"; exit 1; }' in gate
     assert gate.index("APPROVAL_RESULT") < gate.index("IMAGE_COUNT")
     assert gate.index("DISPATCH_RESULT") < gate.index("IMAGE_COUNT")
-    assert 'if [ "$CHANGE_SCOPE" = image_with_code ]' in gate
-    assert 'fail "image-only changes must skip cpu-precheck' in gate
+    assert 'fail "candidate tests finished with result' in gate
 
 
-def test_image_pipeline_passes_candidate_binding(repo_root: Path) -> None:
+def test_image_build_result_feeds_candidate_tests(repo_root: Path) -> None:
     pipeline = _workflow(repo_root, "ci-image-pipeline.yml")
     test_pipeline = _workflow(repo_root, "ci-test-pipeline.yml")
 
-    assert pipeline["jobs"]["tests"]["with"]["image_binding"] == (
-        "${{ inputs.image_id }}=${{ needs.build.outputs.ref }}"
+    assert set(pipeline["jobs"]) == {"build"}
+    upload = next(
+        step
+        for step in pipeline["jobs"]["build"]["steps"]
+        if step.get("name") == "Upload image result"
     )
-    assert "change_mode" not in pipeline["jobs"]["tests"]["with"]
-    assert "image_binding" in test_pipeline[True]["workflow_call"]["inputs"]
-    assert "change_mode" not in test_pipeline[True]["workflow_call"]["inputs"]
+    assert upload["with"]["name"] == "ci-image-result-${{ inputs.image_id }}"
+    assert upload["with"]["path"] == "${{ runner.temp }}/image-result.json"
+    assert upload["with"]["if-no-files-found"] == "error"
+
+    inputs = test_pipeline[True]["workflow_call"]["inputs"]
+    assert "image_binding" not in inputs
+    assert "image_results_pattern" in inputs
+    assert "change_mode" not in inputs
+    plan = test_pipeline["jobs"]["plan"]
+    download = next(
+        step for step in plan["steps"] if step.get("name") == "Download image results"
+    )
+    assert download["if"] == "${{ inputs.image_results_pattern != '' }}"
+    assert download["with"]["pattern"] == "${{ inputs.image_results_pattern }}"
+    generate = next(step for step in plan["steps"] if step.get("id") == "plan")
+    assert "for result in" in generate["run"]
+    assert "json.load" in generate["run"]
+    assert 'args+=(--image-binding "$image_binding")' in generate["run"]
 
 
 def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> None:
     pipeline = _workflow(repo_root, "ci-image-pipeline.yml")
+    image_pr = _workflow(repo_root, "ci-image-pr.yml")
     inputs = pipeline[True]["workflow_call"]["inputs"]
 
     assert pipeline["jobs"]["build"]["runs-on"] == (
@@ -161,8 +189,12 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     assert "target" not in inputs
     assert inputs["force"]["default"] is False
     assert "use_cache" not in inputs
-    assert "target_filter" not in pipeline["jobs"]["tests"]["with"]
-    assert "ci_type" not in pipeline["jobs"]["tests"]["with"]
+    candidate_with = image_pr["jobs"]["candidate-tests"]["with"]
+    assert candidate_with["target_filter"] == (
+        "${{ needs.dispatch.outputs.test_targets }}"
+    )
+    assert "image_filter" not in candidate_with
+    assert "ci_type" not in candidate_with
     build = next(
         step
         for step in pipeline["jobs"]["build"]["steps"]
@@ -254,7 +286,7 @@ def test_ci_checks_preserve_the_original_title_and_ruff_behavior(
     assert "allowedTypes" in title_script
     assert "'fix', 'feat', 'docs', 'style', 'refactor', 'enhance'" in title_script
     assert ruff_job["if"] == (
-        "github.event_name != 'pull_request' || " "github.event.action != 'edited'"
+        "github.event_name != 'pull_request' || github.event.action != 'edited'"
     )
     assert ruff_job["runs-on"] == "ubuntu-latest"
     assert "ref" not in checkout["with"]

@@ -28,7 +28,7 @@ Reusable workflows:
 
 ```text
 ci-test-pipeline.yml   plan -> CPU/NPU -> gate
-ci-image-pipeline.yml  build/reuse -> ci-test-pipeline
+ci-image-pipeline.yml  build/reuse and publish the image result artifact
 ```
 
 ## Routing
@@ -37,7 +37,7 @@ ci-image-pipeline.yml  build/reuse -> ci-test-pipeline
 |---|---|---|---|
 | Code | Plan and run PR profile | Not triggered | `ci-pr.yml` |
 | Dockerfile only | Not triggered | Build and candidate test | `ci-image-pr.yml` |
-| Dockerfile and code | Empty plan and green gate | Build and candidate test | `ci-image-pr.yml` |
+| Dockerfile and code | Empty plan and green gate | Build, then CPU and NPU tests | `ci-image-pr.yml` |
 | Docs only | Empty plan and green gate | Not triggered | None |
 
 The planner is the final routing authority. A non-`code` change mode always

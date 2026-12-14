@@ -33,8 +33,6 @@ jobs:
     name: Build or reuse ${{ inputs.image_id }}
     runs-on: ${{ vars.CI_IMAGE_RUNNER || 'ubuntu-22.04-arm' }}
     timeout-minutes: 350
-    outputs:
-      ref: ${{ steps.image.outputs.ref }}
     concurrency:
       group: ci-image-build-${{ inputs.image_id }}-${{ inputs.checkout_ref }}
       cancel-in-progress: false
@@ -78,6 +76,15 @@ jobs:
           fi
           "${args[@]}"
 
+      - name: Upload image result
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-image-result-${{ inputs.image_id }}
+          path: ${{ runner.temp }}/image-result.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
       - name: Upload build log
         if: always()
         continue-on-error: true
@@ -88,13 +95,3 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true
-
-  tests:
-    name: Candidate tests ${{ inputs.image_id }}
-    needs: build
-    uses: ./.github/workflows/ci-test-pipeline.yml
-    with:
-      checkout_ref: ${{ inputs.checkout_ref }}
-      image_filter: ${{ inputs.image_id }}
-      image_binding: ${{ inputs.image_id }}=${{ needs.build.outputs.ref }}
-      artifact_prefix: image-${{ inputs.image_id }}

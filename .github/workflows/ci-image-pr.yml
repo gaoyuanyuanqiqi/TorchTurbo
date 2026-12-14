@@ -42,7 +42,7 @@ jobs:
       image_jobs: ${{ steps.images.outputs.image_jobs || '[]' }}
       image_count: ${{ steps.images.outputs.image_count || '0' }}
       images: ${{ steps.images.outputs.images || '' }}
-      change_scope: ${{ steps.images.outputs.change_scope || 'image_only' }}
+      test_targets: ${{ steps.images.outputs.test_targets || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,18 +71,8 @@ jobs:
           fi
           python3 -m ci image plan  --changed-files "$changed"
 
-  cpu-precheck:
-    name: CPU precheck
-    needs: dispatch
-    if: needs.dispatch.outputs.change_scope == 'image_with_code'
-    uses: ./.github/workflows/ci-test-pipeline.yml
-    with:
-      checkout_ref: refs/pull/${{ github.event.pull_request.number }}/head
-      target_filter: cpu
-      artifact_prefix: image-cpu-${{ github.run_id }}
-
-  image:
-    name: Image ${{ matrix.image_id }}
+  image-build:
+    name: Image build ${{ matrix.image_id }}
     needs: dispatch
     strategy:
       fail-fast: false
@@ -97,9 +87,19 @@ jobs:
       SWR_USERNAME: ${{ secrets.SWR_USERNAME }}
       SWR_PASSWORD: ${{ secrets.SWR_PASSWORD }}
 
+  candidate-tests:
+    name: Candidate tests
+    needs: [dispatch, image-build]
+    uses: ./.github/workflows/ci-test-pipeline.yml
+    with:
+      checkout_ref: refs/pull/${{ github.event.pull_request.number }}/head
+      target_filter: ${{ needs.dispatch.outputs.test_targets }}
+      image_results_pattern: ci-image-result-*
+      artifact_prefix: image-tests
+
   image-gate:
     name: image-gate
-    needs: [approval, dispatch, cpu-precheck, image]
+    needs: [approval, dispatch, image-build, candidate-tests]
     if: always()
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 5
@@ -109,10 +109,9 @@ jobs:
           IMAGE_COUNT: ${{ needs.dispatch.outputs.image_count || '0' }}
           APPROVAL_RESULT: ${{ needs.approval.result }}
           DISPATCH_RESULT: ${{ needs.dispatch.result }}
-          CPU_RESULT: ${{ needs.cpu-precheck.result }}
-          IMAGE_RESULT: ${{ needs.image.result }}
+          IMAGE_RESULT: ${{ needs.image-build.result }}
+          CANDIDATE_RESULT: ${{ needs.candidate-tests.result }}
           IMAGES: ${{ needs.dispatch.outputs.images }}
-          CHANGE_SCOPE: ${{ needs.dispatch.outputs.change_scope }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
@@ -128,12 +127,7 @@ jobs:
           [ "$IMAGE_RESULT" = success ] || \
             fail "image finished with result $IMAGE_RESULT"
 
-          if [ "$CHANGE_SCOPE" = image_with_code ]; then
-            [ "$CPU_RESULT" = success ] || \
-              fail "cpu-precheck finished with result $CPU_RESULT"
-          else
-            [ "$CPU_RESULT" = skipped ] || \
-              fail "image-only changes must skip cpu-precheck; got $CPU_RESULT"
-          fi
+          [ "$CANDIDATE_RESULT" = success ] || \
+            fail "candidate tests finished with result $CANDIDATE_RESULT"
 
           echo "Validated images: $IMAGES" >> "$GITHUB_STEP_SUMMARY"
