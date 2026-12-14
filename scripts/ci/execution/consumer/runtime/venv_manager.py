@@ -1,4 +1,4 @@
-"""Create and manage uncached uv virtualenvs for CI jobs."""
+"""Create and manage per-job pip virtualenvs for CI jobs."""
 
 from __future__ import annotations
 
@@ -14,10 +14,6 @@ from ..process import run_stream
 
 CPU_TORCH_VERSION = os.environ.get("CI_CPU_TORCH_VERSION", "2.10.0")
 COMMAND_TIMEOUT_SECONDS = 6 * 60 * 60
-
-
-def _uv(*args: str) -> list[str]:
-    return ["uv", "--no-cache", *args]
 
 
 @dataclass(frozen=True)
@@ -62,8 +58,8 @@ class VenvManager:
         spec = self.spec
         self.venv_root.mkdir(parents=True, exist_ok=True)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        print(f"[venv] creating {target.name} with uv", flush=True)
-        command = _uv("venv", "--python", sys.executable, "--seed")
+        print(f"[venv] creating {target.name} with pip", flush=True)
+        command = [sys.executable, "-m", "venv"]
         if self.device != "cpu":
             command.append("--system-site-packages")
         command.append(str(target))
@@ -121,7 +117,14 @@ class VenvManager:
 
     def _install_packages(self, venv: Venv, args: list[str]) -> None:
         self._run(
-            _uv("pip", "install", "--python", str(venv.python), *args),
+            [
+                str(venv.python),
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                *args,
+            ],
             cwd=self.root,
             environment=venv.environment(),
         )

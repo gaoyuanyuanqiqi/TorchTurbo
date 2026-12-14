@@ -232,13 +232,16 @@ def test_test_pipeline_uses_only_the_unified_cli(repo_root: Path) -> None:
     assert "ci.execution.finalization.gate" not in runs
 
 
-def test_accelerator_bootstraps_uncached_uv(repo_root: Path) -> None:
+def test_ci_pipeline_does_not_install_uv(repo_root: Path) -> None:
     document = _workflow(repo_root, "ci-test-pipeline.yml")
     steps = document["jobs"]["accelerator"]["steps"]
-    install = next(step for step in steps if step.get("name") == "Install uv")
+    requirements = (repo_root / "scripts/ci/config/requirements-ci.txt").read_text(
+        encoding="utf-8"
+    )
 
-    assert "--no-cache-dir" in install["run"]
-    assert '"uv>=0.9,<1"' in install["run"]
+    assert all(step.get("name") != "Install uv" for step in steps)
+    assert all("uv" not in step.get("run", "") for step in steps)
+    assert not any(line.strip().startswith("uv") for line in requirements.splitlines())
 
 
 def test_accelerator_adds_ci_tooling_to_pythonpath(repo_root: Path) -> None:
