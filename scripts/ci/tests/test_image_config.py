@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-
 from ci import cli
 from ci.execution.producer.config import CiConfigError, load_config
 from ci.image.image_config import (
@@ -64,16 +63,20 @@ def _config() -> dict:
             "integration": {"timeout_minutes": {"cpu": 40}},
         },
         "profiles": {
-            "pull_request": [{
-                "image": "npu-a3-cann90",
-                "pytest_dirs": [],
-                "integration_cases": [],
-            }],
-            "nightly": [{
-                "image": "npu-a3-cann90",
-                "pytest_dirs": [],
-                "integration_cases": [],
-            }],
+            "pull_request": [
+                {
+                    "image": "npu-a3-cann90",
+                    "pytest_dirs": [],
+                    "integration_cases": [],
+                }
+            ],
+            "nightly": [
+                {
+                    "image": "npu-a3-cann90",
+                    "pytest_dirs": [],
+                    "integration_cases": [],
+                }
+            ],
         },
     }
 
@@ -87,9 +90,7 @@ def _write_repo(root: Path) -> Path:
     )
     context = root / "docker/npu"
     context.mkdir(parents=True)
-    (context / "Dockerfile_aarch64").write_text(
-        "FROM base:one\n", encoding="utf-8"
-    )
+    (context / "Dockerfile_aarch64").write_text("FROM base:one\n", encoding="utf-8")
     return config
 
 
@@ -116,13 +117,19 @@ def test_build_hash_tracks_only_dockerfile_and_platform(tmp_path: Path) -> None:
     first = load_config(tmp_path).image_specs["npu-a3-cann90"]
 
     (tmp_path / "docker/npu/setup.sh").write_text("echo ignored\n", encoding="utf-8")
-    assert load_config(tmp_path).image_specs["npu-a3-cann90"].content_hash == first.content_hash
+    assert (
+        load_config(tmp_path).image_specs["npu-a3-cann90"].content_hash
+        == first.content_hash
+    )
 
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
     image = document["platforms"]["npu-a3"]["images"]["cann90"]
     image["build"]["ci_build_args"]["PIP_INDEX_URL"] = "https://example.invalid"
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
-    assert load_config(tmp_path).image_specs["npu-a3-cann90"].content_hash == first.content_hash
+    assert (
+        load_config(tmp_path).image_specs["npu-a3-cann90"].content_hash
+        == first.content_hash
+    )
 
     image["build"]["platform"] = "linux/amd64"
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
@@ -229,33 +236,52 @@ def test_changed_image_selection_and_cli_matrix(
     github_output = tmp_path / "github-output"
     monkeypatch.setattr(cli, "repository_root", lambda: tmp_path)
     monkeypatch.setenv("GITHUB_OUTPUT", str(github_output))
-    assert cli.main([
-        "image", "plan",
-        "--changed-files", str(changed),
-        "--output", str(output),
-    ]) == 0
+    assert (
+        cli.main(
+            [
+                "image",
+                "plan",
+                "--changed-files",
+                str(changed),
+                "--output",
+                str(output),
+            ]
+        )
+        == 0
+    )
     matrix = json.loads(output.read_text(encoding="utf-8"))
     assert matrix == {"include": [{"image_id": "npu-a3-cann90"}]}
     evidence = github_output.read_text(encoding="utf-8")
     assert "image_count=1" in evidence
-    assert "change_scope=image_only" in evidence
     outputs = dict(line.split("=", 1) for line in evidence.splitlines())
-    assert json.loads(outputs["image_jobs"]) == [
-        {"image_id": "npu-a3-cann90"}
-    ]
+    assert json.loads(outputs["image_jobs"]) == [{"image_id": "npu-a3-cann90"}]
+    assert outputs["test_targets"] == "npu-a3"
 
     changed.write_text(f"{dockerfile}\ncli.py\n", encoding="utf-8")
-    assert cli.main([
-        "image", "plan",
-        "--changed-files", str(changed),
-        "--output", str(output),
-    ]) == 0
-    assert "change_scope=image_with_code" in github_output.read_text(encoding="utf-8")
+    assert (
+        cli.main(
+            [
+                "image",
+                "plan",
+                "--changed-files",
+                str(changed),
+                "--output",
+                str(output),
+            ]
+        )
+        == 0
+    )
+    outputs = dict(
+        line.split("=", 1)
+        for line in github_output.read_text(encoding="utf-8").splitlines()
+    )
+    assert outputs["test_targets"] == ""
 
 
 def test_split_reference_supports_registry_ports() -> None:
     assert split_reference("registry.example:5000/team/image:tag") == (
-        "registry.example:5000/team/image", "tag"
+        "registry.example:5000/team/image",
+        "tag",
     )
     with pytest.raises(ImageError, match="explicit tag"):
         split_reference("registry.example/team/image")

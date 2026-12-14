@@ -525,7 +525,7 @@ repository@sha256:<64 lowercase hex>
 |---|---|---|
 | `ci-pr.yml` | code/docs PR | 共享测试 Plan、CPU、accelerator、Gate |
 | `ci-image-pr.yml` | Dockerfile/mixed PR | 镜像选择、候选镜像流水线、Gate |
-| `ci-image-pipeline.yml` | workflow_call | 单镜像 build/reuse，然后复用共享测试管线 |
+| `ci-image-pipeline.yml` | workflow_call | 单镜像 build/reuse，并产出 image result artifact |
 | `ci-image-promote.yml` | manual | 将已验证的 content digest 提升到稳定 alias |
 | `ci-nightly.yml` | manual | 运行 nightly profile |
 | `ci-checks-pr.yml` | PR | PR 标题和 changed-Python 检查 |
@@ -561,10 +561,11 @@ image
 - 其余为 `docs_only`
 
 普通 PR workflow 忽略 Dockerfile path，Dockerfile PR 由 image workflow
-处理。Dockerfile 与其他代码同时变化时仍为 `image`，image pipeline 会复用
-已有的 content-tag 镜像或构建新镜像，然后把 `cpu,<target>` 和候选 digest
-传给共享测试管线。CPU/NPU 用例筛选、Plan、执行和 Gate 与 code 流程复用同一
-workflow；不再存在 `mixed` 模式或独立 CPU preflight。
+处理。Dockerfile 与其他代码同时变化时仍为 `image`；image workflow 先构建或
+复用候选镜像，再通过 image result artifact 把不可变 digest 传给共享测试
+管线。纯 Dockerfile 只筛目标加速器用例；mixed PR 在同一测试管线中筛 CPU 和
+加速器用例。用例筛选、Plan、执行和 Gate 与 code 流程复用同一 workflow；
+不再存在 `mixed` 模式或独立 CPU preflight。
 
 ## 12. Workflow 执行原则
 

@@ -22,7 +22,7 @@ on:
         required: false
         default: ""
         type: string
-      image_binding:
+      image_results_pattern:
         required: false
         default: ""
         type: string
@@ -60,13 +60,20 @@ jobs:
 
       - uses: ./.github/actions/setup-ci
 
+      - name: Download image results
+        if: ${{ inputs.image_results_pattern != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ inputs.image_results_pattern }}
+          path: ${{ runner.temp }}/image-results
+
       - name: Generate plan
         id: plan
         env:
           CI_TYPE: ${{ inputs.ci_type }}
           TARGET_FILTER: ${{ inputs.target_filter }}
           IMAGE_FILTER: ${{ inputs.image_filter }}
-          IMAGE_BINDING: ${{ inputs.image_binding }}
+          IMAGE_RESULTS_PATTERN: ${{ inputs.image_results_pattern }}
         run: |
           set -euo pipefail
           args=(
@@ -79,8 +86,16 @@ jobs:
           if [ -n "$IMAGE_FILTER" ]; then
             args+=(--image-filter "$IMAGE_FILTER")
           fi
-          if [ -n "$IMAGE_BINDING" ]; then
-            args+=(--image-binding "$IMAGE_BINDING")
+          if [ -n "$IMAGE_RESULTS_PATTERN" ]; then
+            for result in "$RUNNER_TEMP"/image-results/*/image-result.json; do
+              [ -f "$result" ] || continue
+              image_binding=$(
+                python3 -c \
+                  'import json,sys; d=json.load(open(sys.argv[1]))["image"]; print(d["image_id"] + "=" + d["ref"])' \
+                  "$result"
+              )
+              args+=(--image-binding "$image_binding")
+            done
           fi
           python3 -m ci plan "${args[@]}"
 
