@@ -64,10 +64,16 @@ def test_cpu_venv_uses_uv_without_cache(tmp_path: Path) -> None:
     assert "--seed" in manager.commands[0]
     assert "--system-site-packages" not in manager.commands[0]
     assert all(command[:2] == ["uv", "--no-cache"] for command in manager.commands)
-    assert any(
-        command[2:5] == ["pip", "install", "--python"]
-        and f"torch=={venv_manager.CPU_TORCH_VERSION}" in command
+    pip_commands = [
+        command
         for command in manager.commands
+        if command[2:5] == ["pip", "install", "--python"]
+    ]
+    assert pip_commands
+    assert all(command.count("install") == 1 for command in pip_commands)
+    assert any(
+        f"torch=={venv_manager.CPU_TORCH_VERSION}" in command
+        for command in pip_commands
     )
 
 
