@@ -43,6 +43,7 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.checkout_ref }}
+          allow-unsafe-pr-checkout: ${{ startsWith(inputs.checkout_ref, 'refs/pull/') }}
           persist-credentials: false
 
       - uses: ./.github/actions/setup-ci

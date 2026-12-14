@@ -48,6 +48,7 @@ jobs:
         with:
           ref: refs/pull/${{ github.event.pull_request.number }}/head
           fetch-depth: 0
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
 
       - uses: ./.github/actions/setup-ci
