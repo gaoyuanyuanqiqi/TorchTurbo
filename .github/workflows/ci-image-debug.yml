@@ -3,9 +3,6 @@ name: CI Image Debug
 on:
   pull_request_target:
     types: [synchronize]
-    branches: [ci/pr-replay-baseline]
-    paths:
-      - "docker/**/Dockerfile*"
 
 permissions:
   contents: read
