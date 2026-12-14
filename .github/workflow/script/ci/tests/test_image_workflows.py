@@ -161,6 +161,17 @@ def test_accelerator_bootstraps_uncached_uv(repo_root: Path) -> None:
     assert '"uv>=0.9,<1"' in install["run"]
 
 
+def test_accelerator_adds_ci_tooling_to_pythonpath(repo_root: Path) -> None:
+    steps = _workflow(repo_root, "ci-test-pipeline.yml")["jobs"]["accelerator"]["steps"]
+    execute = next(step for step in steps if step.get("name") == "Execute")
+
+    assert (
+        'export PYTHONPATH="$GITHUB_WORKSPACE/.github/workflow/script'
+        '${PYTHONPATH:+:$PYTHONPATH}"'
+        in execute["run"]
+    )
+
+
 def test_image_workflows_use_the_unified_cli(repo_root: Path) -> None:
     runs = "\n".join(
         _run_text(_workflow(repo_root, name))
