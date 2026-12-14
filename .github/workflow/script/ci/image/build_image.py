@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from ..contracts.image_contract import ImageBuildResult, ResolvedImage
 from .image_config import ImageSpec, load_image
-from .registry import Registry
+from .registry import Registry, RegistryError
 
 BUILD_LOG = Path("/tmp/build.log")
 _GIT_USER_AGENT_PATCH = (
@@ -210,3 +210,19 @@ def resolve_image(root: Path, image_id: str) -> ResolvedImage:
     """Resolve one logical image to an immutable image."""
     spec = load_image(root, image_id)
     return resolved_image_for_content_tag(spec, spec.content_tag)
+
+
+def promote_image(root: Path, image_id: str, digest: str) -> ImageBuildResult:
+    """Point the stable publish alias at one tested image digest."""
+    spec = load_image(root, image_id)
+    registry = Registry(spec.repository)
+    registry.promote_to_alias(spec.alias, digest)
+    promoted = registry.require_manifest(spec.alias)
+    if promoted.digest != digest:
+        raise RegistryError(
+            f"promote verification failed: {spec.alias}={promoted.digest}, "
+            f"expected {digest}"
+        )
+    return _image_outcome(
+        spec, _resolved_image(spec, digest), built=False, alias=spec.alias
+    )

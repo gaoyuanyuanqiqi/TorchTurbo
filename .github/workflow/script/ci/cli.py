@@ -54,6 +54,11 @@ def _parser() -> argparse.ArgumentParser:
     image_build.add_argument("--max-jobs", default="auto")
     image_build.add_argument("--force", action="store_true")
     _common(image_build)
+
+    image_promote = image_commands.add_parser("promote", help="Promote a tested image.")
+    image_promote.add_argument("--image", required=True)
+    image_promote.add_argument("--digest", required=True)
+    _common(image_promote)
     return parser
 
 
@@ -179,6 +184,20 @@ def _run_image_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_image_promote(args: argparse.Namespace) -> int:
+    from .image.build_image import promote_image
+
+    result = promote_image(repository_root(), args.image, args.digest)
+    write_json_output(args.output, result.to_dict())
+    append_github_output({
+        "alias": result.alias,
+        "digest": result.image.digest,
+        "image_id": result.image.image_id,
+        "promoted": "true",
+    })
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Dispatch one CI command."""
     args, rest = _parser().parse_known_args(argv)
@@ -195,6 +214,7 @@ def main(argv: list[str] | None = None) -> int:
     handlers = {
         "plan": _run_image_plan,
         "build": _run_image_build,
+        "promote": _run_image_promote,
     }
     try:
         return handlers[args.image_command](args)

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from ci.image import build_image as image_build
+from ci.image import registry as registry_module
 from ci.image.registry import (
     Manifest,
     Registry,
@@ -15,6 +17,7 @@ from ci.image.build_image import (
     build_command,
     get_or_build_image,
     max_jobs,
+    promote_image,
     resolve_image,
     resolved_image_for_content_tag,
     patch_dockerfile,
@@ -183,3 +186,35 @@ def test_missing_content_image_is_built_and_verified(
     assert result.built is True
     assert result.image.digest == BUILT_DIGEST
     assert result.elapsed_seconds == 7
+
+
+def test_promote_image_updates_and_verifies_alias(
+    repo_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = FakeRegistry({DIGEST: _manifest()})
+    monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
+
+    result = promote_image(repo_root, "npu-a3-cann90", DIGEST)
+
+    assert result.alias == "cann9.0.0-a3-base"
+    assert result.image.digest == DIGEST
+    assert registry.alias_updates == [("cann9.0.0-a3-base", DIGEST)]
+
+
+def test_registry_promote_uses_imagetools(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    def run(command, **kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(registry_module.subprocess, "run", run)
+    registry = Registry("registry.example/team/image")
+
+    registry.promote_to_alias("stable", DIGEST)
+
+    assert calls == [[
+        "docker", "buildx", "imagetools", "create",
+        "--tag", "registry.example/team/image:stable",
+        f"registry.example/team/image@{DIGEST}",
+    ]]

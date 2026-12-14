@@ -130,6 +130,17 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     assert "args+=(--force)" in build["run"]
 
 
+def test_image_promote_is_a_lightweight_manual_workflow(repo_root: Path) -> None:
+    document = _workflow(repo_root, "ci-image-promote.yml")
+    trigger = _triggers(document)["workflow_dispatch"]
+    runs = _run_text(document)
+
+    assert set(trigger["inputs"]) == {"image_id", "digest"}
+    assert "python3 -m ci image promote" in runs
+    assert "python3 -m ci image build" not in runs
+    assert document["jobs"]["promote"]["timeout-minutes"] == 15
+
+
 def test_test_pipeline_uses_only_the_unified_cli(repo_root: Path) -> None:
     runs = _run_text(_workflow(repo_root, "ci-test-pipeline.yml"))
 

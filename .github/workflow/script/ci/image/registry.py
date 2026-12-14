@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -13,6 +15,7 @@ from typing import Callable
 DOCKER_V2 = "application/vnd.docker.distribution.manifest.v2+json"
 DOCKER_LIST_V2 = "application/vnd.docker.distribution.manifest.list.v2+json"
 MANIFEST_ACCEPT = f"{DOCKER_V2}, {DOCKER_LIST_V2}"
+_SHA256_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 class RegistryError(RuntimeError):
@@ -90,3 +93,19 @@ class Registry:
         if manifest is None:
             raise RegistryError(f"registry reference does not exist: {reference}")
         return manifest
+
+    def promote_to_alias(self, alias: str, digest: str) -> None:
+        if not _SHA256_DIGEST.fullmatch(digest):
+            raise RegistryError(f"invalid sha256 digest: {digest!r}")
+        command = [
+            "docker", "buildx", "imagetools", "create",
+            "--tag", f"{self.repository}:{alias}",
+            f"{self.repository}@{digest}",
+        ]
+        try:
+            result = subprocess.run(command, capture_output=True, text=True)
+        except OSError as exc:
+            raise RegistryError(f"promote failed: {exc}") from exc
+        if result.returncode:
+            detail = (result.stderr or result.stdout).strip()
+            raise RegistryError(f"promote failed: {detail}")
