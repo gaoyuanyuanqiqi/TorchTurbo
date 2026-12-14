@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -233,12 +234,15 @@ def test_changed_image_selection_and_cli_matrix(
         "--changed-files", str(changed),
         "--output", str(output),
     ]) == 0
-    matrix = output.read_text(encoding="utf-8")
-    assert '"image_id": "npu-a3-cann90"' in matrix
-    assert '"target"' not in matrix
+    matrix = json.loads(output.read_text(encoding="utf-8"))
+    assert matrix == {"include": [{"image_id": "npu-a3-cann90"}]}
     evidence = github_output.read_text(encoding="utf-8")
     assert "image_count=1" in evidence
     assert "change_scope=image_only" in evidence
+    outputs = dict(line.split("=", 1) for line in evidence.splitlines())
+    assert json.loads(outputs["image_jobs"]) == [
+        {"image_id": "npu-a3-cann90"}
+    ]
 
     changed.write_text(f"{dockerfile}\ncli.py\n", encoding="utf-8")
     assert cli.main([

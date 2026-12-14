@@ -30,13 +30,22 @@ def _run_text(document: dict[str, Any]) -> str:
 def test_v2_pr_entries_have_disjoint_triggers(repo_root: Path) -> None:
     code = _workflow(repo_root, "ci-pr.yml")
     image = _workflow(repo_root, "ci-image-pr.yml")
+    image_trigger = _triggers(image)["pull_request_target"]
 
     assert _triggers(code)["pull_request"]["paths-ignore"] == ["docker/**/Dockerfile*"]
     assert "workflow_dispatch" not in _triggers(code)
-    assert _triggers(image)["pull_request"]["paths"] == ["docker/**/Dockerfile*"]
-    assert _triggers(image)["pull_request"]["branches"] == [
+    assert "pull_request" not in _triggers(image)
+    assert image_trigger["paths"] == ["docker/**/Dockerfile*"]
+    assert image_trigger["branches"] == [
         "main",
         "ci/pr-replay-baseline",
+    ]
+    assert image_trigger["types"] == [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+        "labeled",
     ]
     assert code["concurrency"]["group"] == (
         "ci-pr-${{ github.event.pull_request.number }}"
@@ -87,6 +96,9 @@ def test_image_pr_owns_cpu_precheck_build_and_candidate_tests(
     assert "ci_type" not in jobs["cpu-precheck"]["with"]
     assert jobs["image"]["needs"] == "dispatch"
     assert jobs["image"]["uses"] == ("./.github/workflows/ci-image-pipeline.yml")
+    assert jobs["image"]["strategy"]["matrix"]["include"] == (
+        "${{ fromJSON(needs.dispatch.outputs.image_jobs) }}"
+    )
     assert jobs["image-gate"]["name"] == "image-gate"
     assert jobs["image-gate"]["needs"] == [
         "approval",
@@ -96,6 +108,8 @@ def test_image_pr_owns_cpu_precheck_build_and_candidate_tests(
     ]
     gate = jobs["image-gate"]["steps"][0]["run"]
     assert 'fail() { echo "::error::$*"; exit 1; }' in gate
+    assert gate.index("APPROVAL_RESULT") < gate.index("IMAGE_COUNT")
+    assert gate.index("DISPATCH_RESULT") < gate.index("IMAGE_COUNT")
     assert 'if [ "$CHANGE_SCOPE" = image_with_code ]' in gate
     assert 'fail "image-only changes must skip cpu-precheck' in gate
 
@@ -130,6 +144,13 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
         for step in pipeline["jobs"]["build"]["steps"]
         if step.get("name") == "Build or reuse"
     )
+    checkouts = [
+        step
+        for step in pipeline["jobs"]["build"]["steps"]
+        if step.get("uses") == "actions/checkout@v4"
+    ]
+    assert len(checkouts) == 1
+    assert checkouts[0]["with"]["ref"] == "${{ inputs.checkout_ref }}"
     assert "args+=(--force)" in build["run"]
 
 

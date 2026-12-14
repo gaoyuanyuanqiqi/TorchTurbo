@@ -150,10 +150,10 @@ def _run_image_plan(args: argparse.Namespace) -> int:
         config.image_specs.values(),
         changed_files=changed,
     )
-    matrix = {"include": [{"image_id": spec.image_id} for spec in specs]}
-    write_json_output(args.output, matrix)
+    jobs = [{"image_id": spec.image_id} for spec in specs]
+    write_json_output(args.output, {"include": jobs})
     append_github_output({
-        "image_jobs": json.dumps(matrix, separators=(",", ":")),
+        "image_jobs": json.dumps(jobs, separators=(",", ":")),
         "image_count": len(specs),
         "images": ",".join(spec.image_id for spec in specs),
         "change_scope": (
