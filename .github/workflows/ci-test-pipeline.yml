@@ -1,4 +1,4 @@
-name: CI Test Pipeline
+name: CI Test Pipeline  # Reusable planner/executor/gate pipeline.
 
 on:
   workflow_call:

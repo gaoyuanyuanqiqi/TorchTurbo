@@ -1,4 +1,4 @@
-name: CI PR
+name: CI PR  # GitHub-recognized code workflow.
 
 on:
   pull_request:

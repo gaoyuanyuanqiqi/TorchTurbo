@@ -1,4 +1,4 @@
-name: CI Image Pipeline
+name: CI Image Pipeline  # Reusable workflow called by image entry points.
 
 on:
   workflow_call:

@@ -1,4 +1,4 @@
-name: CI Image PR
+name: CI Image PR  # GitHub-recognized image workflow.
 
 on:
   pull_request_target:

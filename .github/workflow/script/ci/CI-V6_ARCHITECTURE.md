@@ -3,7 +3,7 @@
 > 状态：当前实现
 >
 > 更新日期：2026-12-10
-> 范围：`.github/workflow/script/ci`、`.github/workflows/ascend-*.yml`
+> 范围：`.github/workflow/script/ci`、`.github/workflows/ci-*.yml`
 
 本文是 TorchTurbo CI 的唯一架构文档。V3、V4、V5 和 workflow 重构文档中的
 历史方案已合并到本文，不再单独保留。
@@ -523,12 +523,12 @@ repository@sha256:<64 lowercase hex>
 
 | Workflow | 触发 | 职责 |
 |---|---|---|
-| `ascend-pr.yml` | PR、workflow_call | 共享测试 Plan、CPU、accelerator、Gate |
-| `ascend-image-pr.yml` | Dockerfile PR | 镜像选择、候选镜像流水线、Gate |
-| `ascend-image-pipeline.yml` | workflow_call | 单镜像 build/reuse，然后复用共享测试管线 |
-| `ascend-image-promote.yml` | main push、manual | 将已验证的 content digest 提升到稳定 alias |
-| `ascend-manual-image.yml` | manual | 手动镜像构建/复用入口 |
-| `ascend-nightly.yml` | manual | alias 同步后运行 nightly profile |
+| `ci-pr.yml` | code/docs PR | 共享测试 Plan、CPU、accelerator、Gate |
+| `ci-image-pr.yml` | Dockerfile/mixed PR | 镜像选择、候选镜像流水线、Gate |
+| `ci-image-pipeline.yml` | workflow_call | 单镜像 build/reuse，然后复用共享测试管线 |
+| `ci-image-promote.yml` | manual | 将已验证的 content digest 提升到稳定 alias |
+| `ci-nightly.yml` | manual | 运行 nightly profile |
+| `ci-checks-pr.yml` | PR | PR 标题和 changed-Python 检查 |
 
 Nightly 自动 schedule 当前未启用。
 

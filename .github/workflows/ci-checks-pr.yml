@@ -1,4 +1,5 @@
 # Combined PR checks. The trigger set is the union of the original title and
+# GitHub-recognized workflow entry.
 # code workflows. Job conditions keep each check on its original trigger:
 # - check-title: pull_request only
 # - ruff: pull_request except edited, push to main, and workflow_dispatch

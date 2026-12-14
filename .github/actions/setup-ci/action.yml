@@ -1,4 +1,4 @@
-name: Setup CI
+name: Setup CI  # Shared by the GitHub-recognized workflows.
 description: Set up Python and the dependencies used by CI planning and gates.
 
 inputs:

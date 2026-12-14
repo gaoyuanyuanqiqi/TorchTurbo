@@ -1,17 +1,8 @@
-# CI Workflow V2
+# CI Workflows V2
 
-This directory is the staging area for the fully independent V2 workflow set.
-GitHub does not execute files under `.github/workflow`.
-
-Promotion mapping:
-
-```text
-workflow/*.yml              -> .github/workflows/
-workflow/actions/setup-ci   -> .github/actions/setup-ci
-```
-
-The V2 files only reference V2 entry points, V2 reusable workflows, and the V2
-setup action. Existing `ascend-*` workflows are not part of this design.
+This directory contains the GitHub-recognized CI workflows. Python tooling lives
+under `.github/workflow/script/ci`, and the shared composite action lives under
+`.github/actions/setup-ci`.
 
 All workflow-to-Python calls use the unified CLI:
 

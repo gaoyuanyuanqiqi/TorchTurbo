@@ -1,4 +1,4 @@
-name: CI Image Promote
+name: CI Image Promote  # Manual image alias promotion.
 
 on:
   workflow_dispatch:
