@@ -19,7 +19,6 @@ platforms:
         build:
           dockerfile: docker/npu/Dockerfile_aarch64
           platform: linux/arm64
-          revision: 1
           ci_build_args:
             GIT_HTTP_USER_AGENT: git/2.56.1
         publish:

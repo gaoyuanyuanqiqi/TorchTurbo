@@ -56,7 +56,7 @@ class ImageBuildResult(Contract):
     """Facts produced by building or reusing a container image."""
 
     image: ResolvedImage  # Immutable image produced by the build.
-    content_hash: str  # Full sha256 of Dockerfile, platform, and revision.
+    content_hash: str  # Full sha256 of Dockerfile and platform.
     built: bool  # True when the image was built; False when reused.
     elapsed_seconds: int = 0  # Time spent in the actual build.
     alias: str = ""  # Stable alias touched by promotion.

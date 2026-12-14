@@ -186,18 +186,21 @@ def get_or_build_image(
     root: Path,
     image_id: str,
     *,
-    use_cache: bool = True,
+    force: bool = False,
     jobs: str = "auto",
 ) -> ImageBuildResult:
     """Return an immutable content image, building it only when it is absent."""
     spec = load_image(root, image_id)
     registry = Registry(spec.repository)
-    manifest = registry.find_manifest(spec.content_tag)
-    if manifest is not None:
-        return _image_outcome(spec, _resolved_image(spec, manifest.digest), built=False)
+    if not force:
+        manifest = registry.find_manifest(spec.content_tag)
+        if manifest is not None:
+            return _image_outcome(
+                spec, _resolved_image(spec, manifest.digest), built=False
+            )
 
     check_build_environment()
-    elapsed = build_image(spec, root, use_cache=use_cache, jobs=max_jobs(jobs))
+    elapsed = build_image(spec, root, use_cache=not force, jobs=max_jobs(jobs))
     manifest = registry.require_manifest(spec.content_tag)
     image = _resolved_image(spec, manifest.digest)
     return _image_outcome(spec, image, built=True, elapsed_seconds=elapsed)

@@ -52,7 +52,7 @@ def _parser() -> argparse.ArgumentParser:
     image_build = image_commands.add_parser("build", help="Build or reuse an image.")
     image_build.add_argument("--image", required=True)
     image_build.add_argument("--max-jobs", default="auto")
-    image_build.add_argument("--no-cache", action="store_true")
+    image_build.add_argument("--force", action="store_true")
     _common(image_build)
     return parser
 
@@ -162,7 +162,7 @@ def _run_image_build(args: argparse.Namespace) -> int:
     result = get_or_build_image(
         repository_root(),
         args.image,
-        use_cache=not args.no_cache,
+        force=args.force,
         jobs=args.max_jobs,
     )
     image = result.image

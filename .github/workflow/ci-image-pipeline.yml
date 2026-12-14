@@ -13,9 +13,9 @@ on:
         required: false
         default: auto
         type: string
-      use_cache:
+      force:
         required: false
-        default: true
+        default: false
         type: boolean
     secrets:
       SWR_USERNAME:
@@ -63,7 +63,7 @@ jobs:
         env:
           IMAGE_ID: ${{ inputs.image_id }}
           MAX_JOBS: ${{ inputs.max_jobs }}
-          USE_CACHE: ${{ inputs.use_cache }}
+          FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
           args=(
@@ -72,8 +72,8 @@ jobs:
             --max-jobs "$MAX_JOBS"
             --output "$RUNNER_TEMP/image-result.json"
           )
-          if [ "$USE_CACHE" != true ]; then
-            args+=(--no-cache)
+          if [ "$FORCE" = true ]; then
+            args+=(--force)
           fi
           "${args[@]}"
 

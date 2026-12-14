@@ -16,7 +16,7 @@ from ..tools.json_io import content_digest
 _TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 _CONTAINER_KEYS = {"kind", "ref", "build", "publish"}
 _HOST_KEYS = {"kind", "ref"}
-_BUILD_KEYS = {"dockerfile", "platform", "revision", "ci_build_args"}
+_BUILD_KEYS = {"dockerfile", "platform", "ci_build_args"}
 _PUBLISH_KEYS = {"ref"}
 
 
@@ -41,7 +41,6 @@ class ImageSpec:
     dockerfile: str
     platform: str
     content_hash: str
-    revision: int = 1
     ci_build_args: Mapping[str, str] = field(default_factory=dict)
 
     @property
@@ -108,9 +107,6 @@ def _container_spec(
         source = (root / dockerfile).read_text(encoding="utf-8")
     except OSError as exc:
         raise ImageError(f"cannot read dockerfile {dockerfile}: {exc}") from exc
-    revision = build.get("revision", 1)
-    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
-        raise ImageError(f"{where}.build.revision must be a positive integer")
     platform = _text(build.get("platform"), f"{where}.build.platform")
     build_args = _mapping(build.get("ci_build_args") or {}, f"{where}.build.ci_build_args")
     return ImageSpec(
@@ -120,10 +116,7 @@ def _container_spec(
         alias=alias,
         dockerfile=dockerfile,
         platform=platform,
-        revision=revision,
-        content_hash=content_digest(
-            {"dockerfile": source, "platform": platform, "revision": revision}
-        ),
+        content_hash=content_digest({"dockerfile": source, "platform": platform}),
         ci_build_args={str(key): str(value) for key, value in build_args.items()},
     )
 

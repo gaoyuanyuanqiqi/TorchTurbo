@@ -36,7 +36,6 @@ def _config() -> dict:
                         "build": {
                             "dockerfile": "docker/npu/Dockerfile_aarch64",
                             "platform": "linux/arm64",
-                            "revision": 1,
                             "ci_build_args": {
                                 "GIT_HTTP_USER_AGENT": "git/2.56.1",
                             },
@@ -84,7 +83,7 @@ def test_runtime_images_expose_host_and_unresolved_container(tmp_path: Path) -> 
     )
 
 
-def test_build_hash_tracks_only_dockerfile_platform_and_revision(tmp_path: Path) -> None:
+def test_build_hash_tracks_only_dockerfile_and_platform(tmp_path: Path) -> None:
     config = _write_repo(tmp_path)
     first = load_image(tmp_path, "npu-a3-cann90")
 
@@ -97,22 +96,16 @@ def test_build_hash_tracks_only_dockerfile_platform_and_revision(tmp_path: Path)
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     assert load_image(tmp_path, "npu-a3-cann90").content_hash == first.content_hash
 
-    image["build"]["revision"] = 2
-    config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
-    revision_change = load_image(tmp_path, "npu-a3-cann90")
-    assert revision_change.content_hash != first.content_hash
-
     image["build"]["platform"] = "linux/amd64"
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
-    assert load_image(tmp_path, "npu-a3-cann90").content_hash != (
-        revision_change.content_hash
-    )
+    platform_change = load_image(tmp_path, "npu-a3-cann90")
+    assert platform_change.content_hash != first.content_hash
 
     (tmp_path / "docker/npu/Dockerfile_aarch64").write_text(
         "FROM base:two\n", encoding="utf-8"
     )
     assert load_image(tmp_path, "npu-a3-cann90").content_hash != (
-        revision_change.content_hash
+        platform_change.content_hash
     )
 
 

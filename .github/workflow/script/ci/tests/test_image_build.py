@@ -144,6 +144,27 @@ def test_existing_content_image_does_not_build(
     assert result.content_hash == spec.content_hash
 
 
+def test_force_build_skips_registry_reuse_and_docker_cache(
+    repo_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = load_image(repo_root, "npu-a3-cann90")
+    registry = FakeRegistry({spec.content_tag: _manifest()})
+    monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
+    monkeypatch.setattr(image_build, "check_build_environment", lambda: None)
+    calls: list[dict[str, object]] = []
+
+    def build(spec, root, **kwargs):
+        calls.append(kwargs)
+        return 9
+
+    monkeypatch.setattr(image_build, "build_image", build)
+    result = get_or_build_image(repo_root, "npu-a3-cann90", force=True)
+
+    assert result.built is True
+    assert result.elapsed_seconds == 9
+    assert calls[0]["use_cache"] is False
+
+
 def test_missing_content_image_is_built_and_verified(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

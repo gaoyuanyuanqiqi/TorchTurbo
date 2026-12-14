@@ -111,14 +111,23 @@ def test_image_pipeline_passes_candidate_binding(repo_root: Path) -> None:
 
 def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> None:
     pipeline = _workflow(repo_root, "ci-image-pipeline.yml")
+    inputs = pipeline[True]["workflow_call"]["inputs"]
 
     assert pipeline["jobs"]["build"]["runs-on"] == (
         "${{ vars.CI_IMAGE_RUNNER || 'ubuntu-22.04-arm' }}"
     )
-    assert "runner" not in pipeline[True]["workflow_call"]["inputs"]
-    assert "target" not in pipeline[True]["workflow_call"]["inputs"]
+    assert "runner" not in inputs
+    assert "target" not in inputs
+    assert inputs["force"]["default"] is False
+    assert "use_cache" not in inputs
     assert "target_filter" not in pipeline["jobs"]["tests"]["with"]
     assert "ci_type" not in pipeline["jobs"]["tests"]["with"]
+    build = next(
+        step
+        for step in pipeline["jobs"]["build"]["steps"]
+        if step.get("name") == "Build or reuse"
+    )
+    assert "args+=(--force)" in build["run"]
 
 
 def test_test_pipeline_uses_only_the_unified_cli(repo_root: Path) -> None:
