@@ -22,10 +22,14 @@ from ci.image.build_image import (
     resolved_image_for_content_tag,
     patch_dockerfile,
 )
-from ci.image.image_config import load_image
+from ci.execution.producer.config import load_config
 
 DIGEST = "sha256:" + "a" * 64
 BUILT_DIGEST = "sha256:" + "b" * 64
+
+
+def _spec(root: Path):
+    return load_config(root).image_specs["npu-a3-cann90"]
 
 
 class FakeRegistry:
@@ -54,7 +58,7 @@ def _manifest(
 
 
 def test_build_command_uses_content_tag_and_ci_build_args(repo_root: Path) -> None:
-    spec = load_image(repo_root, "npu-a3-cann90")
+    spec = _spec(repo_root)
     command = build_command(spec, use_cache=False, jobs=4)
 
     assert "--tag" in command
@@ -67,7 +71,7 @@ def test_build_command_uses_content_tag_and_ci_build_args(repo_root: Path) -> No
 
 
 def test_patch_dockerfile_injects_git_user_agent(repo_root: Path) -> None:
-    spec = load_image(repo_root, "npu-a3-cann90")
+    spec = _spec(repo_root)
     dockerfile, temporary = patch_dockerfile(spec, repo_root)
     try:
         text = dockerfile.read_text(encoding="utf-8")
@@ -97,7 +101,7 @@ def test_registry_rejects_repository_without_path() -> None:
 
 
 def test_content_tag_uses_the_current_content_hash(repo_root: Path) -> None:
-    spec = load_image(repo_root, "npu-a3-cann90")
+    spec = _spec(repo_root)
     short_hash = spec.content_hash.removeprefix("sha256:")[:12]
 
     assert spec.content_tag == f"cann9.0.0-a3-{short_hash}"
@@ -106,7 +110,7 @@ def test_content_tag_uses_the_current_content_hash(repo_root: Path) -> None:
 def test_resolved_image_for_content_tag_resolves_an_immutable_ref(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spec = load_image(repo_root, "npu-a3-cann90")
+    spec = _spec(repo_root)
     registry = FakeRegistry({spec.content_tag: _manifest()})
     monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
 
@@ -119,11 +123,11 @@ def test_resolved_image_for_content_tag_resolves_an_immutable_ref(
 def test_resolve_image_uses_the_current_content_tag(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spec = load_image(repo_root, "npu-a3-cann90")
+    spec = _spec(repo_root)
     registry = FakeRegistry({spec.content_tag: _manifest()})
     monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
 
-    image = resolve_image(repo_root, "npu-a3-cann90")
+    image = resolve_image(_spec(repo_root))
 
     assert image.digest == DIGEST
     assert image.ref == f"{spec.repository}@{DIGEST}"
@@ -132,7 +136,7 @@ def test_resolve_image_uses_the_current_content_tag(
 def test_existing_content_image_does_not_build(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spec = load_image(repo_root, "npu-a3-cann90")
+    spec = _spec(repo_root)
     registry = FakeRegistry({spec.content_tag: _manifest()})
     monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
 
@@ -140,7 +144,7 @@ def test_existing_content_image_does_not_build(
         raise AssertionError("build should not run")
 
     monkeypatch.setattr(image_build, "build_image", fail_build)
-    result = get_or_build_image(repo_root, "npu-a3-cann90")
+    result = get_or_build_image(spec, repo_root)
 
     assert result.built is False
     assert result.image.digest == DIGEST
@@ -150,7 +154,7 @@ def test_existing_content_image_does_not_build(
 def test_force_build_skips_registry_reuse_and_docker_cache(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spec = load_image(repo_root, "npu-a3-cann90")
+    spec = _spec(repo_root)
     registry = FakeRegistry({spec.content_tag: _manifest()})
     monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
     monkeypatch.setattr(image_build, "check_build_environment", lambda: None)
@@ -161,7 +165,7 @@ def test_force_build_skips_registry_reuse_and_docker_cache(
         return 9
 
     monkeypatch.setattr(image_build, "build_image", build)
-    result = get_or_build_image(repo_root, "npu-a3-cann90", force=True)
+    result = get_or_build_image(spec, repo_root, force=True)
 
     assert result.built is True
     assert result.elapsed_seconds == 9
@@ -181,7 +185,7 @@ def test_missing_content_image_is_built_and_verified(
         return 7
 
     monkeypatch.setattr(image_build, "build_image", build)
-    result = get_or_build_image(repo_root, "npu-a3-cann90")
+    result = get_or_build_image(_spec(repo_root), repo_root)
 
     assert result.built is True
     assert result.image.digest == BUILT_DIGEST
@@ -194,7 +198,7 @@ def test_promote_image_updates_and_verifies_alias(
     registry = FakeRegistry({DIGEST: _manifest()})
     monkeypatch.setattr(image_build, "Registry", lambda repository: registry)
 
-    result = promote_image(repo_root, "npu-a3-cann90", DIGEST)
+    result = promote_image(_spec(repo_root), DIGEST)
 
     assert result.alias == "cann9.0.0-a3-base"
     assert result.image.digest == DIGEST

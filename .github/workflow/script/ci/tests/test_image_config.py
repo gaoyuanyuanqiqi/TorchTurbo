@@ -6,12 +6,10 @@ import pytest
 import yaml
 
 from ci import cli
+from ci.execution.producer.config import CiConfigError, load_config
 from ci.image.image_config import (
     ImageError,
     RuntimeImage,
-    load_image,
-    load_runtime_images,
-    load_specs,
     split_reference,
 )
 from ci.image.select_images import select_images
@@ -22,6 +20,10 @@ def _config() -> dict:
         "platforms": {
             "cpu": {
                 "device": "cpu",
+                "runner": {
+                    "capacities": [8],
+                    "label": "cpu",
+                },
                 "images": {
                     "default": {
                         "kind": "host",
@@ -30,6 +32,10 @@ def _config() -> dict:
             },
             "npu-a3": {
                 "device": "npu",
+                "runner": {
+                    "capacities": [2],
+                    "label": "npu",
+                },
                 "images": {
                     "cann90": {
                         "kind": "container",
@@ -46,6 +52,27 @@ def _config() -> dict:
                     },
                 },
             },
+        },
+        "venvs": {
+            "default": {
+                "requirements": [],
+            },
+        },
+        "tests": {
+            "pytest": {"timeout_minutes": {"cpu": 40}},
+            "integration": {"timeout_minutes": {"cpu": 40}},
+        },
+        "profiles": {
+            "pull_request": [{
+                "image": "npu-a3-cann90",
+                "pytest_dirs": [],
+                "integration_cases": [],
+            }],
+            "nightly": [{
+                "image": "npu-a3-cann90",
+                "pytest_dirs": [],
+                "integration_cases": [],
+            }],
         },
     }
 
@@ -68,7 +95,7 @@ def _write_repo(root: Path) -> Path:
 def test_runtime_images_expose_host_and_unresolved_container(tmp_path: Path) -> None:
     _write_repo(tmp_path)
 
-    runtime = load_runtime_images(tmp_path)
+    runtime = load_config(tmp_path).runtime_images
 
     assert runtime["cpu-default"] == RuntimeImage(
         image_id="cpu-default",
@@ -85,33 +112,33 @@ def test_runtime_images_expose_host_and_unresolved_container(tmp_path: Path) -> 
 
 def test_build_hash_tracks_only_dockerfile_and_platform(tmp_path: Path) -> None:
     config = _write_repo(tmp_path)
-    first = load_image(tmp_path, "npu-a3-cann90")
+    first = load_config(tmp_path).image_specs["npu-a3-cann90"]
 
     (tmp_path / "docker/npu/setup.sh").write_text("echo ignored\n", encoding="utf-8")
-    assert load_image(tmp_path, "npu-a3-cann90").content_hash == first.content_hash
+    assert load_config(tmp_path).image_specs["npu-a3-cann90"].content_hash == first.content_hash
 
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
     image = document["platforms"]["npu-a3"]["images"]["cann90"]
     image["build"]["ci_build_args"]["PIP_INDEX_URL"] = "https://example.invalid"
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
-    assert load_image(tmp_path, "npu-a3-cann90").content_hash == first.content_hash
+    assert load_config(tmp_path).image_specs["npu-a3-cann90"].content_hash == first.content_hash
 
     image["build"]["platform"] = "linux/amd64"
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
-    platform_change = load_image(tmp_path, "npu-a3-cann90")
+    platform_change = load_config(tmp_path).image_specs["npu-a3-cann90"]
     assert platform_change.content_hash != first.content_hash
 
     (tmp_path / "docker/npu/Dockerfile_aarch64").write_text(
         "FROM base:two\n", encoding="utf-8"
     )
-    assert load_image(tmp_path, "npu-a3-cann90").content_hash != (
+    assert load_config(tmp_path).image_specs["npu-a3-cann90"].content_hash != (
         platform_change.content_hash
     )
 
 
 def test_build_hash_is_a_full_sha256_and_context_is_derived(tmp_path: Path) -> None:
     _write_repo(tmp_path)
-    spec = load_image(tmp_path, "npu-a3-cann90")
+    spec = load_config(tmp_path).image_specs["npu-a3-cann90"]
 
     assert spec.content_hash.startswith("sha256:")
     assert len(spec.content_hash) == len("sha256:") + 64
@@ -122,14 +149,14 @@ def test_build_hash_is_a_full_sha256_and_context_is_derived(tmp_path: Path) -> N
 
 def test_publish_alias_does_not_change_the_build_hash(tmp_path: Path) -> None:
     config = _write_repo(tmp_path)
-    first = load_image(tmp_path, "npu-a3-cann90")
+    first = load_config(tmp_path).image_specs["npu-a3-cann90"]
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
     document["platforms"]["npu-a3"]["images"]["cann90"]["publish"]["ref"] = (
         "registry.example/team/image:cann9.0.0-a3-next"
     )
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
 
-    changed = load_image(tmp_path, "npu-a3-cann90")
+    changed = load_config(tmp_path).image_specs["npu-a3-cann90"]
     assert changed.content_hash == first.content_hash
     assert changed.content_ref != first.content_ref
 
@@ -149,15 +176,14 @@ def test_one_dockerfile_cannot_map_to_two_images(tmp_path: Path) -> None:
     }
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
 
-    with pytest.raises(ImageError, match="maps to both"):
-        load_specs(tmp_path)
+    with pytest.raises(CiConfigError, match="maps to both"):
+        load_config(tmp_path)
 
 
-def test_load_image_rejects_unknown_id(tmp_path: Path) -> None:
+def test_image_specs_do_not_contain_unknown_id(tmp_path: Path) -> None:
     _write_repo(tmp_path)
 
-    with pytest.raises(ImageError, match="unknown image ID"):
-        load_image(tmp_path, "missing")
+    assert "missing" not in load_config(tmp_path).image_specs
 
 
 def test_dockerfile_must_stay_under_the_image_trigger_root(tmp_path: Path) -> None:
@@ -168,11 +194,11 @@ def test_dockerfile_must_stay_under_the_image_trigger_root(tmp_path: Path) -> No
     )
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
 
-    with pytest.raises(ImageError, match="docker/\\*\\*/Dockerfile"):
-        load_specs(tmp_path)
+    with pytest.raises(CiConfigError, match="docker/\\*\\*/Dockerfile"):
+        load_config(tmp_path)
 
 
-def test_unknown_container_recipe_fields_are_rejected(tmp_path: Path) -> None:
+def test_unknown_container_recipe_fields_are_ignored(tmp_path: Path) -> None:
     config = _write_repo(tmp_path)
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
     document["platforms"]["npu-a3"]["images"]["cann90"]["build"]["context"] = (
@@ -180,8 +206,9 @@ def test_unknown_container_recipe_fields_are_rejected(tmp_path: Path) -> None:
     )
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
 
-    with pytest.raises(ImageError, match="unknown field"):
-        load_specs(tmp_path)
+    spec = load_config(tmp_path).image_specs["npu-a3-cann90"]
+
+    assert spec.context == "docker/npu"
 
 
 def test_changed_image_selection_and_cli_matrix(
@@ -189,7 +216,10 @@ def test_changed_image_selection_and_cli_matrix(
 ) -> None:
     _write_repo(tmp_path)
     dockerfile = "docker/npu/Dockerfile_aarch64"
-    specs = select_images(tmp_path, changed_files=[dockerfile])
+    specs = select_images(
+        load_config(tmp_path).image_specs.values(),
+        changed_files=[dockerfile],
+    )
     assert [spec.image_id for spec in specs] == ["npu-a3-cann90"]
 
     changed = tmp_path / "changed.txt"

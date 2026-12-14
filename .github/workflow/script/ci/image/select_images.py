@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Iterable
 
 from ..tools.changed_files import is_dockerfile_path, normalize_repo_path
-from .image_config import ImageError, ImageSpec, load_specs
+from .image_config import ImageError, ImageSpec
 
 
 class ImageSelectionError(ImageError):
@@ -14,12 +13,12 @@ class ImageSelectionError(ImageError):
 
 
 def select_images(
-    root: Path,
+    specs: Iterable[ImageSpec],
     *,
     changed_files: Iterable[str],
 ) -> list[ImageSpec]:
     """Select container images from added/modified Dockerfile paths."""
-    specs = load_specs(root)
+    specs = tuple(specs)
     changed = {normalize_repo_path(value) for value in changed_files}
     changed.discard("")
     by_dockerfile = {spec.dockerfile: spec for spec in specs}

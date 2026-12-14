@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from ci.execution.producer.config import load_config
 from ci.image.select_images import ImageSelectionError, select_images
 
 
@@ -15,6 +16,7 @@ def _write_two_image_repo(root: Path) -> Path:
         "platforms": {
             "npu-a3": {
                 "device": "npu",
+                "runner": {"capacities": [2], "label": "npu-a3"},
                 "images": {
                     "cann90": {
                         "kind": "container",
@@ -30,6 +32,7 @@ def _write_two_image_repo(root: Path) -> Path:
             },
             "npu-a5": {
                 "device": "npu",
+                "runner": {"capacities": [2], "label": "npu-a5"},
                 "images": {
                     "cann90": {
                         "kind": "container",
@@ -44,6 +47,23 @@ def _write_two_image_repo(root: Path) -> Path:
                 },
             },
         },
+        "venvs": {"default": {"requirements": []}},
+        "tests": {
+            "pytest": {"timeout_minutes": {"npu": 60}},
+            "integration": {"timeout_minutes": {"npu": 60}},
+        },
+        "profiles": {
+            "pull_request": [{
+                "image": "npu-a3-cann90",
+                "pytest_dirs": [],
+                "integration_cases": [],
+            }],
+            "nightly": [{
+                "image": "npu-a3-cann90",
+                "pytest_dirs": [],
+                "integration_cases": [],
+            }],
+        },
     }
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     for name, dockerfile in (
@@ -56,10 +76,15 @@ def _write_two_image_repo(root: Path) -> Path:
     return config
 
 
+def _specs(root: Path):
+    return load_config(root).image_specs.values()
+
+
 def test_changed_files_select_only_mapped_images(tmp_path: Path) -> None:
     _write_two_image_repo(tmp_path)
     selected = select_images(
-        tmp_path, changed_files=["docker/npu/Dockerfile_aarch64"]
+        _specs(tmp_path),
+        changed_files=["docker/npu/Dockerfile_aarch64"],
     )
 
     assert [item.image_id for item in selected] == ["npu-a3-cann90"]
@@ -69,15 +94,19 @@ def test_changed_files_select_only_mapped_images(tmp_path: Path) -> None:
 def test_changed_images_reject_unmapped_dockerfile(tmp_path: Path) -> None:
     _write_two_image_repo(tmp_path)
     with pytest.raises(ImageSelectionError, match="not mapped"):
-        select_images(tmp_path, changed_files=["docker/other/Dockerfile_unknown"])
+        select_images(
+            _specs(tmp_path),
+            changed_files=["docker/other/Dockerfile_unknown"],
+        )
 
 
 def test_non_dockerfile_changes_select_no_images(tmp_path: Path) -> None:
     _write_two_image_repo(tmp_path)
-    assert select_images(tmp_path, changed_files=["docs/ci.md"]) == []
-    assert select_images(tmp_path, changed_files=["docker/npu/setup.sh"]) == []
+    specs = _specs(tmp_path)
+    assert select_images(specs, changed_files=["docs/ci.md"]) == []
+    assert select_images(specs, changed_files=["docker/npu/setup.sh"]) == []
     assert select_images(
-        tmp_path,
+        specs,
         changed_files=[".github/workflow/script/ci/config/ci_config.yml"],
     ) == []
 
@@ -85,7 +114,7 @@ def test_non_dockerfile_changes_select_no_images(tmp_path: Path) -> None:
 def test_multiple_changed_dockerfiles_produce_multiple_images(tmp_path: Path) -> None:
     _write_two_image_repo(tmp_path)
     both = select_images(
-        tmp_path,
+        _specs(tmp_path),
         changed_files=[
             "docker/npu/Dockerfile_aarch64",
             "docker/npu-a5/Dockerfile_a5",
@@ -120,7 +149,7 @@ def test_new_image_with_new_dockerfile_is_selected(tmp_path: Path) -> None:
     dockerfile.write_text("FROM base:new\n", encoding="utf-8")
 
     selected = select_images(
-        tmp_path,
+        _specs(tmp_path),
         changed_files=[
             ".github/workflow/script/ci/config/ci_config.yml",
             "docker/npu-cann92/Dockerfile",
@@ -133,4 +162,4 @@ def test_deleted_dockerfile_not_in_added_or_modified_list_is_a_no_op(
     tmp_path: Path,
 ) -> None:
     _write_two_image_repo(tmp_path)
-    assert select_images(tmp_path, changed_files=[]) == []
+    assert select_images(_specs(tmp_path), changed_files=[]) == []

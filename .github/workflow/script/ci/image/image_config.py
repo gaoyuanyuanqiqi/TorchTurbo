@@ -7,17 +7,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
-import yaml
-
-from ..contracts.base import CI_CONFIG_PATH
 from ..tools.changed_files import is_dockerfile_path, normalize_repo_path
 from ..tools.json_io import content_digest
 
 _TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
-_CONTAINER_KEYS = {"kind", "ref", "build", "publish"}
-_HOST_KEYS = {"kind", "ref"}
-_BUILD_KEYS = {"dockerfile", "platform", "ci_build_args"}
-_PUBLISH_KEYS = {"ref"}
 
 
 class ImageError(ValueError):
@@ -81,22 +74,17 @@ def _text(value: Any, where: str) -> str:
     return value
 
 
-def _unknown(value: Mapping[str, Any], allowed: set[str], where: str) -> None:
-    extra = sorted(set(value) - allowed)
-    if extra:
-        raise ImageError(f"{where} has unknown field(s): {', '.join(extra)}")
-
-
-def _container_spec(
-    root: Path, image_id: str, target: str, where: str, raw: Mapping[str, Any]
+def build_image_spec(
+    root: Path,
+    *,
+    image_id: str,
+    target: str,
+    where: str,
+    build: Any,
+    publish: Any,
 ) -> ImageSpec:
-    _unknown(raw, _CONTAINER_KEYS, where)
-    build = _mapping(raw.get("build"), f"{where}.build")
-    publish = _mapping(raw.get("publish"), f"{where}.publish")
-    _unknown(build, _BUILD_KEYS, f"{where}.build")
-    _unknown(publish, _PUBLISH_KEYS, f"{where}.publish")
-    if raw.get("ref"):
-        raise ImageError(f"{where}.ref is only valid for host images")
+    build = _mapping(build, f"{where}.build")
+    publish = _mapping(publish, f"{where}.publish")
     repository, alias = split_reference(_text(publish.get("ref"), f"{where}.publish.ref"))
     dockerfile = normalize_repo_path(
         _text(build.get("dockerfile"), f"{where}.build.dockerfile")
@@ -119,63 +107,3 @@ def _container_spec(
         content_hash=content_digest({"dockerfile": source, "platform": platform}),
         ci_build_args={str(key): str(value) for key, value in build_args.items()},
     )
-
-
-def _load_entries(root: Path) -> list[tuple[RuntimeImage, ImageSpec | None]]:
-    try:
-        document = yaml.safe_load((root / CI_CONFIG_PATH).read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
-        raise ImageError(f"cannot read {CI_CONFIG_PATH}: {exc}") from exc
-    platforms = _mapping(_mapping(document, "ci").get("platforms"), "platforms")
-    entries: list[tuple[RuntimeImage, ImageSpec | None]] = []
-    dockerfiles: dict[str, str] = {}
-    seen: set[str] = set()
-    for target, raw_platform in platforms.items():
-        target = _text(target, "platforms target")
-        images = _mapping(
-            _mapping(raw_platform, f"platforms.{target}").get("images"),
-            f"platforms.{target}.images",
-        )
-        for variant, raw_image in images.items():
-            variant = _text(variant, f"platforms.{target}.images variant")
-            image_id = f"{target}-{variant}"
-            where = f"platforms.{target}.images.{variant}"
-            if image_id in seen:
-                raise ImageError(f"duplicate image ID {image_id!r}")
-            seen.add(image_id)
-            image = _mapping(raw_image, where)
-            if image.get("kind") == "host":
-                _unknown(image, _HOST_KEYS, where)
-                entries.append(
-                    (RuntimeImage(image_id, target, "host", str(image.get("ref") or "")), None)
-                )
-                continue
-            if image.get("kind") != "container":
-                raise ImageError(f"{where}.kind must be host or container")
-            spec = _container_spec(root, image_id, target, where, image)
-            if spec.dockerfile in dockerfiles:
-                raise ImageError(
-                    f"dockerfile {spec.dockerfile!r} maps to both "
-                    f"{dockerfiles[spec.dockerfile]!r} and {image_id!r}"
-                )
-            dockerfiles[spec.dockerfile] = image_id
-            entries.append((RuntimeImage(image_id, target, "container"), spec))
-    return entries
-
-
-def load_specs(root: Path) -> list[ImageSpec]:
-    return sorted(
-        (spec for _, spec in _load_entries(root) if spec is not None),
-        key=lambda item: item.image_id,
-    )
-
-
-def load_runtime_images(root: Path) -> dict[str, RuntimeImage]:
-    return {runtime.image_id: runtime for runtime, _ in _load_entries(root)}
-
-
-def load_image(root: Path, image_id: str) -> ImageSpec:
-    image = {spec.image_id: spec for spec in load_specs(root)}.get(image_id)
-    if image is None:
-        raise ImageError(f"unknown image ID: {image_id!r}")
-    return image

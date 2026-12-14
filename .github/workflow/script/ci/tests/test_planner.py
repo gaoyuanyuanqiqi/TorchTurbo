@@ -31,7 +31,7 @@ from ci.execution.producer.planner import (
     _task_group_directory,
     build_plan,
 )
-from ci.image.image_config import ImageError
+from ci.image.registry import RegistryError
 
 REF = "registry.example/team/image@sha256:" + "b" * 64
 
@@ -380,7 +380,7 @@ def test_missing_container_binding_fails(
         },
     )
     def fail_resolution(*args, **kwargs):
-        raise ImageError("registry unavailable")
+        raise RegistryError("registry unavailable")
 
     monkeypatch.setattr(planner, "resolve_image", fail_resolution)
     with pytest.raises(PlanError, match="registry unavailable"):
@@ -432,8 +432,8 @@ def test_build_plan_resolves_required_image(
     monkeypatch.setattr(
         planner,
         "resolve_image",
-        lambda root, image_id: ResolvedImage(
-            image_id, "npu-a3", "container", REF
+        lambda spec: ResolvedImage(
+            image.image_id, "npu-a3", "container", REF
         ),
     )
 

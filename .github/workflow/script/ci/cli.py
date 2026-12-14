@@ -141,11 +141,13 @@ def _run_plan(args: argparse.Namespace) -> int:
 
 def _run_image_plan(args: argparse.Namespace) -> int:
     from .tools.changed_files import has_code_changes
+    from .execution.producer.config import load_config
     from .image.select_images import select_images
 
     changed = read_lines(args.changed_files)
+    config = load_config(repository_root())
     specs = select_images(
-        repository_root(),
+        config.image_specs.values(),
         changed_files=changed,
     )
     matrix = {"include": [{"image_id": spec.image_id} for spec in specs]}
@@ -162,11 +164,16 @@ def _run_image_plan(args: argparse.Namespace) -> int:
 
 
 def _run_image_build(args: argparse.Namespace) -> int:
+    from .execution.producer.config import load_config
     from .image.build_image import get_or_build_image
 
+    root = repository_root()
+    spec = load_config(root).image_specs.get(args.image)
+    if spec is None:
+        raise ValueError(f"unknown image ID: {args.image!r}")
     result = get_or_build_image(
-        repository_root(),
-        args.image,
+        spec,
+        root,
         force=args.force,
         jobs=args.max_jobs,
     )
@@ -185,9 +192,13 @@ def _run_image_build(args: argparse.Namespace) -> int:
 
 
 def _run_image_promote(args: argparse.Namespace) -> int:
+    from .execution.producer.config import load_config
     from .image.build_image import promote_image
 
-    result = promote_image(repository_root(), args.image, args.digest)
+    spec = load_config(repository_root()).image_specs.get(args.image)
+    if spec is None:
+        raise ValueError(f"unknown image ID: {args.image!r}")
+    result = promote_image(spec, args.digest)
     write_json_output(args.output, result.to_dict())
     append_github_output({
         "alias": result.alias,

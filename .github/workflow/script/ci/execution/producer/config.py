@@ -17,8 +17,12 @@ from ...contracts.base import (
     Diagnostic,
     DiagnosticError,
 )
-from ...contracts.image_contract import IMAGE_KINDS
-from ...image.image_config import RuntimeImage
+from ...image.image_config import (
+    ImageError,
+    ImageSpec,
+    RuntimeImage,
+    build_image_spec,
+)
 
 FRAMEWORK_VENVS = {
     "llamafactory_v0": "llamafactory_v0",
@@ -99,6 +103,10 @@ class CiConfig:
         default_factory=dict,
         metadata={"omegaconf_ignore": True},
     )
+    image_specs: dict[str, ImageSpec] = field(
+        default_factory=dict,
+        metadata={"omegaconf_ignore": True},
+    )
 
 
 class ConfigReader:
@@ -110,11 +118,15 @@ class ConfigReader:
 
     def read(self) -> CiConfig:
         config = self._parse()
-        runtime_images = self._runtime_images(config)
+        runtime_images, image_specs = self._images(config)
         self._validate(config, runtime_images)
         if self.issues:
             raise CiConfigError(self.issues)
-        return replace(config, runtime_images=runtime_images)
+        return replace(
+            config,
+            runtime_images=runtime_images,
+            image_specs=image_specs,
+        )
 
     def _parse(self) -> CiConfig:
         try:
@@ -125,26 +137,47 @@ class ConfigReader:
             message = str(exc).splitlines()[0] or type(exc).__name__
             raise CiConfigError([_diagnostic(self._error_location(exc), message)]) from exc
 
-    def _runtime_images(self, config: CiConfig) -> dict[str, RuntimeImage]:
-        images: dict[str, RuntimeImage] = {}
+    def _images(
+        self, config: CiConfig
+    ) -> tuple[dict[str, RuntimeImage], dict[str, ImageSpec]]:
+        runtime_images: dict[str, RuntimeImage] = {}
+        image_specs: dict[str, ImageSpec] = {}
+        dockerfiles: dict[str, str] = {}
         for target, platform in config.platforms.items():
             for variant, image in platform.images.items():
                 image_id = f"{target}-{variant}"
                 path = f"platforms.{target}.images.{variant}"
-                self._check(image_id not in images, path, "duplicate image ID")
-                self._check(
-                    image.kind in IMAGE_KINDS,
-                    f"{path}.kind",
-                    f"must be one of {sorted(IMAGE_KINDS)}",
-                )
-                if image.kind == "container":
-                    self._check(
-                        image.build is not None and image.publish is not None,
-                        path,
-                        "container image requires build and publish settings",
+                self._check(image_id not in runtime_images, path, "duplicate image ID")
+                if image.kind == "host":
+                    runtime_images[image_id] = RuntimeImage(
+                        image_id, target, "host", image.ref
                     )
-                images[image_id] = RuntimeImage(image_id, target, image.kind, image.ref)
-        return images
+                    continue
+                try:
+                    spec = build_image_spec(
+                        self.root,
+                        image_id=image_id,
+                        target=target,
+                        where=path,
+                        build=image.build,
+                        publish=image.publish,
+                    )
+                except ImageError as exc:
+                    self.issues.append(_diagnostic(path, str(exc)))
+                    continue
+                if spec.dockerfile in dockerfiles:
+                    self.issues.append(_diagnostic(
+                        path,
+                        f"dockerfile {spec.dockerfile!r} maps to both "
+                        f"{dockerfiles[spec.dockerfile]!r} and {image_id!r}",
+                    ))
+                    continue
+                dockerfiles[spec.dockerfile] = image_id
+                runtime_images[image_id] = RuntimeImage(
+                    image_id, target, "container", image.ref
+                )
+                image_specs[image_id] = spec
+        return runtime_images, image_specs
 
     def _validate(
         self,

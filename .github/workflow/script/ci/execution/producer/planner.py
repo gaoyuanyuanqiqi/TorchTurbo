@@ -6,7 +6,6 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Iterable, Mapping
 
-from ... import repository_root
 from ...contracts.base import (
     PROFILE_NAMES,
     Diagnostic,
@@ -24,7 +23,7 @@ from ...contracts.planner_contract import (
     plan_digest,
 )
 from ...image.build_image import resolve_image
-from ...image.image_config import ImageError, RuntimeImage
+from ...image.image_config import RuntimeImage
 from ...image.registry import RegistryError
 from .config import (
     CiConfig,
@@ -258,9 +257,16 @@ def _resolve_plan_images(
     for image_id, image in sorted(selected.items()):
         ref = refs.get(image_id) or image.ref
         if image.kind == "container" and not _DIGEST_REF.fullmatch(ref):
+            spec = config.image_specs.get(image_id)
+            if spec is None:
+                return {}, (_issue(
+                    f"runtime_images.{image_id}.ref",
+                    "no image build specification",
+                    "image-resolution",
+                ),)
             try:
-                refs[image_id] = resolve_image(repository_root(), image_id).ref
-            except (ImageError, RegistryError) as exc:
+                refs[image_id] = resolve_image(spec).ref
+            except RegistryError as exc:
                 return {}, (_issue(
                     f"runtime_images.{image_id}.ref",
                     str(exc),

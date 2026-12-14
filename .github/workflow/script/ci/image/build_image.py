@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 from ..contracts.image_contract import ImageBuildResult, ResolvedImage
-from .image_config import ImageSpec, load_image
+from .image_config import ImageSpec
 from .registry import Registry, RegistryError
 
 BUILD_LOG = Path("/tmp/build.log")
@@ -183,14 +183,13 @@ def build_image(
 
 
 def get_or_build_image(
+    spec: ImageSpec,
     root: Path,
-    image_id: str,
     *,
     force: bool = False,
     jobs: str = "auto",
 ) -> ImageBuildResult:
     """Return an immutable content image, building it only when it is absent."""
-    spec = load_image(root, image_id)
     registry = Registry(spec.repository)
     if not force:
         manifest = registry.find_manifest(spec.content_tag)
@@ -206,15 +205,13 @@ def get_or_build_image(
     return _image_outcome(spec, image, built=True, elapsed_seconds=elapsed)
 
 
-def resolve_image(root: Path, image_id: str) -> ResolvedImage:
+def resolve_image(spec: ImageSpec) -> ResolvedImage:
     """Resolve one logical image to an immutable image."""
-    spec = load_image(root, image_id)
     return resolved_image_for_content_tag(spec, spec.content_tag)
 
 
-def promote_image(root: Path, image_id: str, digest: str) -> ImageBuildResult:
+def promote_image(spec: ImageSpec, digest: str) -> ImageBuildResult:
     """Point the stable publish alias at one tested image digest."""
-    spec = load_image(root, image_id)
     registry = Registry(spec.repository)
     registry.promote_to_alias(spec.alias, digest)
     promoted = registry.require_manifest(spec.alias)

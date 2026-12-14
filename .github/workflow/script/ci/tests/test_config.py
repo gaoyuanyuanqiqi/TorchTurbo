@@ -1,16 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
-from ci.contracts.image_contract import IMAGE_KINDS
 from ci.execution.producer.config import (
     CiConfig,
     CiConfigError,
-    ConfigReader,
-    ImageConfig,
     bind_image_refs,
 )
 
@@ -112,24 +108,3 @@ def test_bind_image_refs_skips_unrequired_containers(config: CiConfig) -> None:
     bound = bind_image_refs(unbound, {}, required_ids=set())
 
     assert bound.runtime_images["npu-a3-cann90"].ref == ""
-
-
-def test_runtime_images_reject_unknown_kind(config: CiConfig) -> None:
-    platform = replace(
-        config.platforms["cpu"],
-        images={"default": ImageConfig(kind="unknown")},
-    )
-    candidate = replace(
-        config,
-        platforms={**config.platforms, "cpu": platform},
-        runtime_images={},
-    )
-    reader = ConfigReader(Path("."))
-
-    reader._runtime_images(candidate)
-
-    assert sorted(IMAGE_KINDS) == ["container", "host"]
-    assert any(
-        issue.location == "platforms.cpu.images.default.kind"
-        for issue in reader.issues
-    )
