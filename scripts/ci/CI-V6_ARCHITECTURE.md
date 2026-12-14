@@ -3,7 +3,7 @@
 > 状态：当前实现
 >
 > 更新日期：2026-12-10
-> 范围：`.github/workflow/script/ci`、`.github/workflows/ci-*.yml`
+> 范围：`scripts/ci`、`.github/workflows/ci-*.yml`
 
 本文是 TorchTurbo CI 的唯一架构文档。V3、V4、V5 和 workflow 重构文档中的
 历史方案已合并到本文，不再单独保留。
@@ -37,7 +37,7 @@ CI 的主链路是：
 ## 2. 目录分层
 
 ```text
-.github/workflow/script/ci/
+scripts/ci/
   config/
     ci_config.yml
     requirements-ci.txt
@@ -109,7 +109,7 @@ config + facts
 当前配置文件：
 
 ```text
-.github/workflow/script/ci/config/ci_config.yml
+scripts/ci/config/ci_config.yml
 ```
 
 顶层配置：
@@ -580,9 +580,9 @@ workflow；不再存在 `mixed` 模式或独立 CPU preflight。
 ## 13. 本地验证
 
 ```bash
-python -m pytest .github/workflow/script/ci/tests -q
-ruff check .github/workflow/script/ci
-python -m compileall -q .github/workflow/script/ci
+python -m pytest scripts/ci/tests -q
+ruff check scripts/ci
+python -m compileall -q scripts/ci
 git diff --check
 ```
 

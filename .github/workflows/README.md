@@ -1,7 +1,7 @@
 # CI Workflows V2
 
 This directory contains the GitHub-recognized CI workflows. Python tooling lives
-under `.github/workflow/script/ci`, and the shared composite action lives under
+under `scripts/ci`, and the shared composite action lives under
 `.github/actions/setup-ci`.
 
 All workflow-to-Python calls use the unified CLI:

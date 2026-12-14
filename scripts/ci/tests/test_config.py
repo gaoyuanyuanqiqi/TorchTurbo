@@ -38,13 +38,13 @@ def test_venv_definitions_use_adapter_requirement_files(config: CiConfig) -> Non
         "qwen4_exp_msswift",
     }
     assert config.venvs["llamafactory_v0"].requirements == [
-        ".github/workflow/script/ci/config/envs/llamafactory_v0.txt"
+        "scripts/ci/config/envs/llamafactory_v0.txt"
     ]
     assert config.venvs["msswift"].requirements == [
-        ".github/workflow/script/ci/config/envs/msswift.txt"
+        "scripts/ci/config/envs/msswift.txt"
     ]
     assert config.venvs["qwen4_exp_msswift"].requirements == [
-        ".github/workflow/script/ci/config/envs/msswift.txt"
+        "scripts/ci/config/envs/msswift.txt"
     ]
 
 

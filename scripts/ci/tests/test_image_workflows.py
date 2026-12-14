@@ -7,8 +7,7 @@ import yaml
 
 
 def _workflow_path(root: Path, name: str) -> Path:
-    active = root / ".github/workflows" / name
-    return active if active.is_file() else root / ".github/workflow" / name
+    return root / ".github/workflows" / name
 
 
 def _workflow(root: Path, name: str) -> dict[str, Any]:
