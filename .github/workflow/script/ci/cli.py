@@ -7,7 +7,6 @@ import json
 import os
 import sys
 
-from . import repository_root
 from .contracts.base import (
     PROFILE_NAMES,
     SCHEMA_VERSION,
@@ -15,12 +14,13 @@ from .contracts.base import (
     DiagnosticError,
 )
 from .contracts.planner_contract import ExecutionPlan, PlannerOutput
-from .tools.cli import (
+from .tools.json_io import (
     append_github_output,
+    canonical_json,
     read_lines,
     write_json_output,
 )
-from .tools.json_io import canonical_json
+from .tools.paths import repository_root
 
 
 def _parser() -> argparse.ArgumentParser:

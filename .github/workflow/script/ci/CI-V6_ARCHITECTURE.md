@@ -58,8 +58,7 @@ CI 的主链路是：
       cli.py
     consumer/
       executor.py
-      pytest_job.py
-      integration_job.py
+      job_support.py
       process.py
       runtime/
     finalization/

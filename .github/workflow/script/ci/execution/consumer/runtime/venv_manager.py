@@ -11,8 +11,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ....contracts.planner_contract import VenvSpec
+from ..process import run_stream
 
 CPU_TORCH_VERSION = os.environ.get("CI_CPU_TORCH_VERSION", "2.10.0")
+COMMAND_TIMEOUT_SECONDS = 6 * 60 * 60
 
 
 def _uv(*args: str) -> list[str]:
@@ -107,16 +109,9 @@ class VenvManager:
         )
 
     def _run(self, command: list[str], cwd: Path, environment: dict[str, str]) -> None:
-        print("+", " ".join(command), flush=True)
-        with self.log_path.open("a", encoding="utf-8") as log:
-            process = subprocess.Popen(
-                command, cwd=cwd, env=environment, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, text=True, bufsize=1,
-            )
-            assert process.stdout is not None
-            for line in process.stdout:
-                print(line, end="", flush=True)
-                log.write(line)
-            rc = process.wait()
+        rc, _ = run_stream(
+            command, cwd=cwd, environment=environment,
+            log_path=self.log_path, timeout_seconds=COMMAND_TIMEOUT_SECONDS,
+        )
         if rc != 0:
             raise RuntimeError(f"command failed with rc={rc}: {' '.join(command)}")

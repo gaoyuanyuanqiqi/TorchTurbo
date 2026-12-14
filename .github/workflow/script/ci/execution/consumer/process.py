@@ -82,9 +82,7 @@ def timeout_budget(deadline: float, requested_seconds: int) -> tuple[int, bool]:
 
 
 def _run(command: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        command, capture_output=True, text=True, timeout=CLEANUP_TIMEOUT_SECONDS
-    )
+    return subprocess.run(command, capture_output=True, text=True, timeout=CLEANUP_TIMEOUT_SECONDS)
 
 
 def _remove(path: Path) -> None:
@@ -111,11 +109,6 @@ def cleanup_environment(log_path: Path) -> None:
             _run(["pkill", "-9", "-f", TRAIN_PROCS])
         else:
             lines.append("no leftover training process")
-    with _step(lines, "npu-smi"):
-        if shutil.which("npu-smi"):
-            memory = _run(["npu-smi", "info", "-t", "memory"])
-            if memory.stdout:
-                lines += ["--- npu-smi memory ---", *memory.stdout.splitlines()[:20]]
     with _step(lines, "temporary files"):
         for pattern in TMP_PATTERNS:
             for path in Path("/tmp").glob(pattern):

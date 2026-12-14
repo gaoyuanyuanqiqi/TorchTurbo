@@ -5,12 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import types
 from dataclasses import MISSING, fields, is_dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Union, get_args, get_origin, get_type_hints
+from typing import Any, Mapping, Union, get_args, get_origin, get_type_hints
 
 
 class JsonDecodeError(ValueError):
@@ -27,6 +28,12 @@ def content_digest(value: object) -> str:
 
 def read_json(path: Path) -> object:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def read_lines(path: str) -> list[str]:
+    if path == "-":
+        return sys.stdin.read().splitlines()
+    return Path(path).read_text(encoding="utf-8").splitlines()
 
 
 def write_json(path: Path, value: object) -> None:
@@ -47,6 +54,24 @@ def write_json(path: Path, value: object) -> None:
     except BaseException:
         temporary_path.unlink(missing_ok=True)
         raise
+
+
+def write_json_output(path: str, value: object, *, emit_stdout: bool = True) -> None:
+    if path:
+        write_json(Path(path), value)
+    elif emit_stdout:
+        print(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2))
+
+
+def append_github_output(values: Mapping[str, object], path: str = "") -> None:
+    path = path or os.environ.get("GITHUB_OUTPUT", "")
+    if not path:
+        return
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding="utf-8") as output:
+        for key, value in values.items():
+            output.write(f"{key}={value}\n")
 
 
 def decode(cls: type, value: object, path: str = "value") -> Any:

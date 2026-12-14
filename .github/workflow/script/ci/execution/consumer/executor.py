@@ -5,18 +5,15 @@ from __future__ import annotations
 
 import argparse
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
 
-from ... import repository_root
 from ...contracts.base import ContractError, SCHEMA_VERSION
 from ...contracts.executor_contract import (
     JOB_RESULT_FILENAME,
     Failure,
     JobResult,
-    TaskEvidence,
     TaskResult,
 )
 from ...contracts.planner_contract import (
@@ -28,7 +25,8 @@ from ...contracts.planner_contract import (
     load_planner_output,
 )
 from ...tools.json_io import canonical_json, write_json
-from . import integration_job, pytest_job
+from ...tools.paths import repository_root
+from . import job_support
 from .process import cleanup_environment, run_stream, timeout_budget
 from .runtime.device_probe import probe_command
 from .runtime.venv_manager import Venv, VenvManager
@@ -39,17 +37,6 @@ class ExecutorError(ValueError):
 
 
 PROBE_TIMEOUT_SECONDS = 300
-
-
-def _task_result(
-    task: TestTask,
-    status: str,
-    exit_code: int,
-    *,
-    evidence: TaskEvidence | None = None,
-    failure: Failure | None = None,
-) -> TaskResult:
-    return TaskResult(task.id, status, exit_code, evidence, failure)
 
 
 def _job_result(
@@ -68,23 +55,6 @@ def _job_result(
     )
 
 
-def _provisional_result(
-    plan: ExecutionPlan,
-    job: Job,
-    *,
-    log_path: Path,
-) -> JobResult:
-    return _job_result(
-        plan, job, status="infra_error", duration_seconds=0,
-        failure=Failure("executor-incomplete", "executor did not finalize JobResult"),
-        artifact_paths={"log": log_path.name} if log_path.is_file() else {},
-    )
-
-
-def _write_result(result: JobResult, output_dir: Path) -> None:
-    write_json(output_dir / JOB_RESULT_FILENAME, result.to_dict())
-
-
 def _load_ready_plan(path: Path) -> ExecutionPlan:
     try:
         output = load_planner_output(path)
@@ -97,10 +67,10 @@ def _load_ready_plan(path: Path) -> ExecutionPlan:
 
 
 def _job(plan: ExecutionPlan, job_id: str) -> Job:
-    for job in plan.jobs:
-        if job.id == job_id:
-            return job
-    raise ExecutorError(f"job {job_id!r} is not in plan {plan.plan_id}")
+    job = next((item for item in plan.jobs if item.id == job_id), None)
+    if job is None:
+        raise ExecutorError(f"job {job_id!r} is not in plan {plan.plan_id}")
+    return job
 
 
 def _probe_environment(
@@ -126,29 +96,28 @@ def _prepare_environment(
     log_path: Path,
     deadline: float,
 ) -> tuple[Venv | None, str, Failure | None]:
-    """Install the planned venv and probe the planned runtime."""
     try:
         venv = VenvManager(
             root, venv_root, job.runtime.device, log_path, job.runtime.venv
         ).ensure()
-        probe_limit, probe_limited = timeout_budget(deadline, PROBE_TIMEOUT_SECONDS)
-        if probe_limit == 0:
-            return venv, "failed", _job_timeout_failure(job)
-        probe_rc, probe_timeout = _probe_environment(
-            venv, job, root=root, log_path=log_path, timeout_seconds=probe_limit
+        limit, limited = timeout_budget(deadline, PROBE_TIMEOUT_SECONDS)
+        timeout = Failure("job-timeout", f"job budget exhausted after {job.timeout_minutes} minutes")
+        if limit == 0:
+            return venv, "failed", timeout
+        rc, timed_out = _probe_environment(
+            venv, job, root=root, log_path=log_path, timeout_seconds=limit
         )
-        if probe_rc == 0:
+        if rc == 0:
             return venv, "passed", None
-        if probe_timeout and probe_limited:
-            return venv, "failed", _job_timeout_failure(job)
+        if timed_out and limited:
+            return venv, "failed", timeout
         return venv, "infra_error", Failure(
-            code="environment-probe-timeout" if probe_timeout else "environment-probe",
-            message=f"environment probe failed with rc={probe_rc}",
+            "environment-probe-timeout" if timed_out else "environment-probe",
+            f"environment probe failed with rc={rc}",
         )
     except Exception as exc:  # noqa: BLE001 - every setup failure must produce a result
         return None, "infra_error", Failure(
-            code="environment-setup",
-            message=f"{type(exc).__name__}: {exc}",
+            "environment-setup", f"{type(exc).__name__}: {exc}"
         )
 
 
@@ -162,26 +131,17 @@ def _task_command(
     output_dir: Path,
 ) -> tuple[list[str], dict[str, str], Path | None]:
     if isinstance(task.spec, PytestSpec):
-        junit = pytest_job.report_path(output_dir, index)
-        return pytest_job.command(venv, task.spec, junit), venv.environment(), junit
+        junit = job_support.pytest_report_path(output_dir, index)
+        return job_support.pytest_command(venv, task.spec, junit), venv.environment(), junit
     if isinstance(task.spec, IntegrationSpec):
         return (
-            integration_job.command(venv, task.spec, job, root=root, output_dir=output_dir),
-            integration_job.environment(venv, root),
+            job_support.integration_command(
+                venv, task.spec, job, root=root, output_dir=output_dir
+            ),
+            job_support.integration_environment(venv, root),
             None,
         )
     raise ExecutorError(f"unsupported task spec for {task.id}")
-
-
-def _task_failure(
-    job: Job,
-    *,
-    exit_code: int,
-    timed_out: bool,
-) -> Failure:
-    return _job_timeout_failure(job) if timed_out else Failure(
-        "task-failed", f"task exited with code {exit_code}"
-    )
 
 
 def _execute_tasks(
@@ -193,20 +153,15 @@ def _execute_tasks(
     log_path: Path,
     deadline: float,
 ) -> tuple[str, list[TaskResult], list[Path]]:
-    status = "passed"
     results: list[TaskResult] = []
     junit_paths: list[Path] = []
     for index, task in enumerate(job.tasks):
         limit = max(0, int(deadline - time.monotonic()))
+        timeout = Failure("job-timeout", f"job budget exhausted after {job.timeout_minutes} minutes")
         if limit == 0:
-            results.append(_task_result(
-                task, "failed", 124, failure=_job_timeout_failure(job)
-            ))
+            results.append(TaskResult(task.id, "failed", 124, failure=timeout))
             return "failed", results, junit_paths
-        task_started = time.monotonic()
-        junit: Path | None = None
-        task_status = "passed"
-        task_failure: Failure | None = None
+        started, junit = time.monotonic(), None
         try:
             command, environment, junit = _task_command(
                 venv, job, task, index=index, root=root, output_dir=output_dir
@@ -217,42 +172,30 @@ def _execute_tasks(
                 command, cwd=root, environment=environment,
                 log_path=log_path, timeout_seconds=limit,
             )
-            if exit_code != 0:
-                task_status = "failed"
-                task_failure = _task_failure(job, exit_code=exit_code, timed_out=timed_out)
+            if exit_code:
+                status = "failed"
+                failure = timeout if timed_out else Failure(
+                    "task-failed", f"task exited with code {exit_code}"
+                )
+            else:
+                status, failure = "passed", None
         except KeyboardInterrupt:
-            task_status, exit_code = "cancelled", 130
-            task_failure = Failure(code="cancelled", message="cancelled")
+            status, exit_code = "cancelled", 130
+            failure = Failure("cancelled", "cancelled")
         except Exception as exc:  # noqa: BLE001 - report task infrastructure failure
-            task_status, exit_code = "infra_error", 2
-            task_failure = Failure("task-setup", f"{type(exc).__name__}: {exc}")
-        evidence = pytest_job.evidence(junit) if junit is not None and junit.is_file() else None
-        results.append(_task_result(task, task_status, exit_code, evidence=evidence, failure=task_failure))
-        if task_status != "passed":
-            status = task_status
-            elapsed = int(time.monotonic() - task_started)
-            print(f"task {task.id} finished in {elapsed}s with status={task_status}", flush=True)
-            break
-    return status, results, junit_paths
-
-
-def _job_timeout_failure(job: Job) -> Failure:
-    return Failure("job-timeout", f"job budget exhausted after {job.timeout_minutes} minutes")
-
-
-def _write_versions(venv: Venv, output: Path, root: Path) -> None:
-    code = (
-        "import importlib.metadata as m\n"
-        "for n in ('torch','transformers','peft','numpy','llamafactory','swift'):\n"
-        "    try: print(f'{n} = {m.version(n)}')\n"
-        "    except m.PackageNotFoundError: pass\n"
-    )
-    result = subprocess.run(
-        [str(venv.python), "-c", code],
-        cwd=root, env=venv.environment(), capture_output=True, text=True, check=False,
-    )
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(result.stdout.strip() + "\n", encoding="utf-8")
+            status, exit_code = "infra_error", 2
+            failure = Failure("task-setup", f"{type(exc).__name__}: {exc}")
+        evidence = (
+            job_support.pytest_evidence(junit)
+            if junit is not None and junit.is_file()
+            else None
+        )
+        results.append(TaskResult(task.id, status, exit_code, evidence, failure))
+        if status != "passed":
+            elapsed = int(time.monotonic() - started)
+            print(f"task {task.id} finished in {elapsed}s with status={status}", flush=True)
+            return status, results, junit_paths
+    return "passed", results, junit_paths
 
 
 def execute_job(
@@ -263,98 +206,85 @@ def execute_job(
     root: Path | None = None,
 ) -> JobResult:
     """Execute one Job from a ready ExecutionPlan."""
-    job = _job(plan, job_id)
-    root = root or repository_root()
+    job, root = _job(plan, job_id), root or repository_root()
     output_dir.mkdir(parents=True, exist_ok=True)
-    log_path = output_dir / "turbo-ci.log"
-    merged_junit = output_dir / "pytest.xml"
-    versions_path = output_dir / "versions.txt"
+    log_path, merged_junit = output_dir / "turbo-ci.log", output_dir / "pytest.xml"
     venv_root = Path(os.environ.get(
         "CI_VENV_ROOT", Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "turbo-ci-venv"
     ))
     log_path.write_text("", encoding="utf-8")
     started = time.monotonic()
-    provisional = _provisional_result(plan, job, log_path=log_path)
-    _write_result(provisional, output_dir)
-    deadline = started + job.timeout_minutes * 60
-    task_results: list[TaskResult] = []
-    junit_paths: list[Path] = []
+    provisional = _job_result(
+        plan, job, status="infra_error", duration_seconds=0,
+        failure=Failure("executor-incomplete", "executor did not finalize JobResult"),
+        artifact_paths={"log": log_path.name},
+    )
+    write_json(output_dir / JOB_RESULT_FILENAME, provisional.to_dict())
 
     venv, status, failure = _prepare_environment(
-        job, root=root, venv_root=venv_root, log_path=log_path, deadline=deadline
+        job, root=root, venv_root=venv_root, log_path=log_path,
+        deadline=started + job.timeout_minutes * 60,
     )
+    task_results: list[TaskResult] = []
     if status == "passed" and venv is not None:
         status, task_results, junit_paths = _execute_tasks(
-            venv, job, root=root, output_dir=output_dir,
-            log_path=log_path, deadline=deadline,
+            venv, job, root=root, output_dir=output_dir, log_path=log_path,
+            deadline=started + job.timeout_minutes * 60,
         )
+    else:
+        junit_paths = []
     if venv is not None and job.runtime.device == "npu":
         cleanup_environment(log_path)
 
-    integration_job.prune_artifacts(output_dir)
-    pytest_job.merge_reports(junit_paths, merged_junit)
-    if venv is not None:
-        try:
-            _write_versions(venv, versions_path, root)
-        except OSError as exc:
-            print(f"::warning::could not write versions: {exc}", file=sys.stderr)
+    job_support.prune_integration_artifacts(output_dir)
+    job_support.merge_junit_reports(junit_paths, merged_junit)
 
-    artifact_paths = {"log": log_path.name}
+    artifacts = {"log": log_path.name}
     if job.kind == "pytest":
-        artifact_paths["junit"] = merged_junit.name
+        artifacts["junit"] = merged_junit.name
     if job.kind == "integration" and (output_dir / "integration").is_dir():
-        artifact_paths["integration"] = "integration"
-    if versions_path.is_file():
-        artifact_paths["versions"] = versions_path.name
+        artifacts["integration"] = "integration"
     result = _job_result(
-        plan,
-        job,
-        status=status,
+        plan, job, status=status,
         duration_seconds=int(time.monotonic() - started),
-        tasks=tuple(task_results),
-        failure=failure,
-        artifact_paths=artifact_paths,
+        tasks=tuple(task_results), failure=failure, artifact_paths=artifacts,
     )
-    _write_result(result, output_dir)
+    write_json(output_dir / JOB_RESULT_FILENAME, result.to_dict())
     return result
 
 
 def render_summary(result: JobResult) -> str:
     lines = [
-        f"## CI Job: {result.status}",
-        "",
+        f"## CI Job: {result.status}", "",
         f"- job: `{result.job_id}`",
         f"- plan: `{result.plan_id}`",
         f"- duration: {result.duration_seconds}s",
     ]
-    if result.kind == "pytest":
-        evidence = [task.evidence for task in result.tasks if task.evidence is not None]
+    evidence = [task.evidence for task in result.tasks if task.evidence is not None]
+    if result.kind == "pytest" and evidence:
+        totals = [
+            sum(getattr(item, name) for item in evidence)
+            for name in ("tests_total", "tests_failed", "tests_errors", "tests_skipped")
+        ]
         lines.append(
-            f"- pytest: {sum(item.tests_total for item in evidence)} tests, "
-            f"{sum(item.tests_failed for item in evidence)} failed, "
-            f"{sum(item.tests_errors for item in evidence)} errors, "
-            f"{sum(item.tests_skipped for item in evidence)} skipped"
+            f"- pytest: {totals[0]} tests, {totals[1]} failed, "
+            f"{totals[2]} errors, {totals[3]} skipped"
         )
     elif result.kind == "integration" and "integration" in result.artifact_paths:
         lines.append(f"- integration: {result.artifact_paths['integration']}")
-    failure = result.failure
-    task_id = ""
-    if failure is None:
-        failed_task = next((task for task in result.tasks if task.failure is not None), None)
-        if failed_task is not None:
-            failure = failed_task.failure
-            task_id = failed_task.id
+    failure = result.failure or next(
+        (task.failure for task in result.tasks if task.failure is not None), None
+    )
     if failure is not None:
-        task = f" ({task_id})" if task_id else ""
-        lines.append(f"- failure: `{failure.code}`{task}: {failure.message}")
+        lines.append(f"- failure: `{failure.code}`: {failure.message}")
     return "\n".join(lines) + "\n"
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--plan", required=True, help="ExecutionPlan or ready PlannerOutput JSON")
+    parser.add_argument("--plan", required=True)
     parser.add_argument("--job-id", required=True)
-    parser.add_argument("--output", default="", help="JobResult JSON path")
+    parser.add_argument("--output", default="")
     parser.add_argument("--root", default=None)
     parser.add_argument("--summary", default="")
     args = parser.parse_args(argv)

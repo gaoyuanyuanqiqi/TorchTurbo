@@ -188,15 +188,12 @@ def test_remote_source_uses_configured_fallback(
     data = dataset / "science.jsonl"
     data.write_text("{}", encoding="utf-8")
 
-    def unavailable(*args: object, **kwargs: object) -> Path:
-        raise ModelDatasetError("mirror unavailable")
+    def resolve(source: str, *args: object, **kwargs: object) -> Path:
+        if source == "huggingface":
+            raise ModelDatasetError("mirror unavailable")
+        return data
 
-    monkeypatch.setattr(model_dataset, "_huggingface", unavailable)
-    monkeypatch.setattr(
-        model_dataset,
-        "_modelscope",
-        lambda *args, **kwargs: data,
-    )
+    monkeypatch.setattr(model_dataset, "_remote", resolve)
 
     resolved, evidence = resolve_model_dataset_args(
         {
@@ -266,13 +263,10 @@ def test_download_policy_defaults_to_offline_for_pr_and_local() -> None:
     assert allow_download_from_env({"CI_MODEL_DATASET_DOWNLOAD": "0"}) is False
 
 
-def test_model_requires_config_and_weights(tmp_path: Path) -> None:
-    model = tmp_path / "model"
-    model.mkdir()
-
-    with pytest.raises(ModelDatasetError, match="config.json"):
+def test_local_source_requires_an_existing_path(tmp_path: Path) -> None:
+    with pytest.raises(ModelDatasetError, match="path does not exist"):
         resolve_model_dataset_args(
-            {"model": "model"},
+            {"model": "missing-model"},
             framework="swift",
             root=tmp_path,
         )

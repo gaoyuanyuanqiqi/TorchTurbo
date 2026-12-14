@@ -7,9 +7,8 @@ from pathlib import Path
 import pytest
 
 from ci.execution.consumer import executor
+from ci.execution.consumer import job_support
 from ci.execution.consumer import process
-from ci.execution.consumer import integration_job
-from ci.execution.consumer import pytest_job
 from ci.execution.consumer.runtime import device_probe
 from ci.contracts.base import SCHEMA_VERSION
 from ci.contracts.executor_contract import (
@@ -39,7 +38,6 @@ def _patch_execution(monkeypatch, tmp_path: Path, job) -> list[tuple]:
             return _fake_venv(tmp_path, job)
 
     monkeypatch.setattr(executor, "VenvManager", FakeManager)
-    monkeypatch.setattr(executor, "_write_versions", lambda *args: None)
     monkeypatch.setattr(executor, "_probe_environment", lambda *args, **kwargs: (0, False))
     cleanup_calls: list[tuple] = []
     monkeypatch.setattr(
@@ -227,7 +225,7 @@ def test_integration_command_comes_from_plan(
     job = next(item for item in pr_plan.jobs if item.kind == "integration")
     spec = job.tasks[0].spec
     assert isinstance(spec, IntegrationSpec)
-    command = integration_job.command(
+    command = job_support.integration_command(
         _fake_venv(tmp_path, job),
         spec,
         job,
@@ -242,9 +240,9 @@ def test_integration_command_comes_from_plan(
     assert command[command.index("--output-dir") + 1] == str(
         tmp_path / "result" / "integration"
     )
-    environment = integration_job.environment(_fake_venv(tmp_path, job), tmp_path)
+    environment = job_support.integration_environment(_fake_venv(tmp_path, job), tmp_path)
     assert environment["PYTHONPATH"].split(os.pathsep)[0] == str(
-        tmp_path / integration_job.MODEL_DATASET_DIR
+        tmp_path / job_support.MODEL_DATASET_DIR
     )
 
 
@@ -325,7 +323,7 @@ def test_merge_junit_ignores_truncated_xml(tmp_path: Path) -> None:
     bad = tmp_path / "bad.xml"
     bad.write_text("<testsuite", encoding="utf-8")
     output = tmp_path / "merged.xml"
-    pytest_job.merge_reports([bad, good], output)
+    job_support.merge_junit_reports([bad, good], output)
     assert "<testsuite" in output.read_text(encoding="utf-8")
 
 
@@ -333,7 +331,7 @@ def test_pytest_command_uses_only_plan_evidence(tmp_path: Path, pr_plan) -> None
     job = next(item for item in pr_plan.jobs if item.kind == "pytest")
     spec = job.tasks[0].spec
     assert isinstance(spec, PytestSpec)
-    command = pytest_job.command(
+    command = job_support.pytest_command(
         _fake_venv(tmp_path, job), spec, tmp_path / "junit.xml"
     )
     assert command[-len(spec.test_files):] == list(spec.test_files)
