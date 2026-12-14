@@ -378,7 +378,6 @@ def _job(
                 venv_name,
                 tuple(venv.requirements),
                 tuple(venv.overrides),
-                None,
             ),
         ),
         tasks=tuple(

@@ -12,6 +12,7 @@ from .base import (
     ContractError,
     Diagnostic,
     SCHEMA_VERSION,
+    fail_contract as _fail,
 )
 from .image_contract import ResolvedImage
 
@@ -24,7 +25,6 @@ class VenvSpec(Contract):
     name: str
     requirements: tuple[str, ...]
     overrides: tuple[str, ...]
-    extends: str | None
 
 
 @dataclass(frozen=True)
@@ -90,10 +90,6 @@ def plan_digest(plan: ExecutionPlan) -> str:
         key: value for key, value in plan.to_dict().items()
         if key != "plan_id"
     })
-
-
-def _fail(path: str, message: str) -> None:
-    raise ContractError(f"{path} {message}")
 
 
 def _validate_plan(plan: ExecutionPlan) -> None:

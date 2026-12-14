@@ -16,6 +16,10 @@ class ContractError(ValueError):
     """Raised when a CI contract is malformed or internally inconsistent."""
 
 
+def fail_contract(path: str, message: str) -> None:
+    raise ContractError(f"{path} {message}")
+
+
 class Contract:
     """Dataclass mixin that keeps the public ``to_dict`` API."""
 

@@ -6,12 +6,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..tools.json_io import JsonDecodeError, decode, read_json
-from .base import Contract, ContractError, SCHEMA_VERSION
+from .base import Contract, ContractError, SCHEMA_VERSION, fail_contract as _fail
 from .planner_contract import JOB_KINDS, Runtime
 
 JOB_RESULT_FILENAME = "job-result.json"
-JOB_STATUSES = ("passed", "failed", "cancelled", "infra_error")
-TASK_STATUSES = ("passed", "failed", "cancelled", "infra_error")
+RESULT_STATUSES = ("passed", "failed", "cancelled", "infra_error")
 
 
 @dataclass(frozen=True)
@@ -51,10 +50,6 @@ class JobResult(Contract):
     artifact_paths: dict[str, str] = field(default_factory=dict)  # Artifact paths.
 
 
-def _fail(path: str, message: str) -> None:
-    raise ContractError(f"{path} {message}")
-
-
 def _validate_failure(failure: Failure, path: str) -> None:
     for name, value in (("code", failure.code), ("message", failure.message)):
         if not value.strip():
@@ -63,7 +58,7 @@ def _validate_failure(failure: Failure, path: str) -> None:
 
 def _validate_task(kind: str, task: TaskResult) -> None:
     path = f"job_result.tasks.{task.id}"
-    if task.status not in TASK_STATUSES:
+    if task.status not in RESULT_STATUSES:
         _fail(f"{path}.status", f"has unknown status {task.status!r}")
     if task.evidence is not None and any(value < 0 for value in (
         task.evidence.tests_total,
@@ -88,7 +83,7 @@ def _validate_job_result(result: JobResult) -> None:
         _fail("job_result.schema_version", f"expected {SCHEMA_VERSION}")
     if result.kind not in JOB_KINDS:
         _fail("job_result.kind", f"has unknown kind {result.kind!r}")
-    if result.status not in JOB_STATUSES:
+    if result.status not in RESULT_STATUSES:
         _fail("job_result.status", f"has unknown status {result.status!r}")
     for name, path in result.artifact_paths.items():
         if not name or not isinstance(path, str) or not path:

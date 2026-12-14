@@ -35,7 +35,6 @@ def _spec(name: str = "default") -> VenvSpec:
         name=name,
         requirements=("requirements.txt",),
         overrides=("datasets==5.0.1",),
-        extends=None,
     )
 
 
