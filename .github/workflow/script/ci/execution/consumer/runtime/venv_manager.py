@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create and manage uncached uv virtualenvs for CI jobs."""
+"""Create and manage per-job pip virtualenvs for CI jobs."""
 
 from __future__ import annotations
 
@@ -15,10 +15,6 @@ from ..process import run_stream
 
 CPU_TORCH_VERSION = os.environ.get("CI_CPU_TORCH_VERSION", "2.10.0")
 COMMAND_TIMEOUT_SECONDS = 6 * 60 * 60
-
-
-def _uv(*args: str) -> list[str]:
-    return ["uv", "--no-cache", *args]
 
 
 @dataclass(frozen=True)
@@ -60,8 +56,8 @@ class VenvManager:
         spec = self.spec
         self.venv_root.mkdir(parents=True, exist_ok=True)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        print(f"[venv] creating {target.name} with uv", flush=True)
-        command = _uv("venv", "--python", sys.executable, "--seed")
+        print(f"[venv] creating {target.name} with pip", flush=True)
+        command = [sys.executable, "-m", "venv"]
         if self.device != "cpu":
             command.append("--system-site-packages")
         command.append(str(target))
@@ -70,20 +66,20 @@ class VenvManager:
         venv = Venv(path=target, python=target / "bin" / "python", spec=spec)
         environment = venv.environment()
         if self.device == "cpu":
-            self._install_packages(venv, ["install", f"torch=={CPU_TORCH_VERSION}"])
+            self._install_packages(venv, [f"torch=={CPU_TORCH_VERSION}"])
 
         constraints = target / "ci-constraints.txt"
         constraints.write_text(self._constraints(venv, environment), encoding="utf-8")
         for requirements in spec.requirements:
             self._install_packages(venv, [
-                "install", "-r", str(self.root / requirements),
+                "-r", str(self.root / requirements),
                 "-c", str(constraints),
             ])
         for package in spec.overrides:
-            self._install_packages(venv, ["install", package, "-c", str(constraints)])
+            self._install_packages(venv, [package, "-c", str(constraints)])
 
         self._install_packages(venv, [
-            "install", "--no-build-isolation", "--no-deps", "-e", str(self.root),
+            "--no-build-isolation", "--no-deps", "-e", str(self.root),
         ])
         print(f"[venv] ready: {target}", flush=True)
 
@@ -104,7 +100,14 @@ class VenvManager:
 
     def _install_packages(self, venv: Venv, args: list[str]) -> None:
         self._run(
-            _uv("pip", "install", "--python", str(venv.python), *args),
+            [
+                str(venv.python),
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                *args,
+            ],
             cwd=self.root, environment=venv.environment(),
         )
 
