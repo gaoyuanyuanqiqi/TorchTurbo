@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Create and manage uncached uv virtualenvs for CI jobs."""
 
 from __future__ import annotations
