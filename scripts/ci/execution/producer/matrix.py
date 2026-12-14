@@ -19,9 +19,7 @@ def matrix_outputs(
     """Build platform matrix entries without embedding full job payloads."""
     output = {f"{device}_jobs": [] for device in ("cpu", "npu", "gpu")}
     output["container_jobs"] = []
-    images_by_target = Counter(
-        image.target for image in config.runtime_images.values()
-    )
+    images_by_target = Counter(image.target for image in config.runtime_images.values())
     for job in plan.jobs:
         item = {
             "job_id": job.id,
@@ -43,9 +41,7 @@ def github_outputs(plan: ExecutionPlan, config: CiConfig) -> dict[str, str]:
     """Return matrix values and counts ready for GITHUB_OUTPUT."""
     values: dict[str, str] = {}
     for key, items in matrix_outputs(plan, config).items():
-        values[key] = json.dumps(
-            items, ensure_ascii=False, separators=(",", ":")
-        )
+        values[key] = json.dumps(items, ensure_ascii=False, separators=(",", ":"))
         values[f"{key[:-1]}_count"] = str(len(items))
     return values
 
@@ -61,7 +57,8 @@ def _display_name(job: Job, images_by_target: Counter[str]) -> str:
     if spec is None:
         return job.id
     image_suffix = (
-        "" if images_by_target[job.runtime.target] == 1
+        ""
+        if images_by_target[job.runtime.target] == 1
         else f"-{job.runtime.image.image_id}"
     )
     return slugify(
