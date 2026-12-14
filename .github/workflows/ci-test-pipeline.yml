@@ -182,12 +182,6 @@ jobs:
           allow-unsafe-pr-checkout: ${{ startsWith(inputs.checkout_ref, 'refs/pull/') }}
           persist-credentials: false
 
-      - name: Install uv
-        run: |
-          set -euo pipefail
-          python3 -m pip install --quiet --disable-pip-version-check --no-cache-dir \
-            "uv>=0.9,<1"
-
       - uses: actions/download-artifact@v4
         with:
           name: ci-plan-${{ inputs.artifact_prefix }}

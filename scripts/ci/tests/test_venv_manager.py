@@ -19,7 +19,7 @@ class RecordingManager(venv_manager.VenvManager):
         environment: dict[str, str],
     ) -> None:
         self.commands.append(command)
-        if command[:3] == ["uv", "--no-cache", "venv"]:
+        if command[:3] == [sys.executable, "-m", "venv"]:
             Path(command[-1]).mkdir(parents=True)
 
     def _constraints(
@@ -38,7 +38,7 @@ def _spec(name: str = "default") -> VenvSpec:
     )
 
 
-def test_cpu_venv_uses_uv_without_cache(tmp_path: Path) -> None:
+def test_cpu_venv_uses_isolated_pip_environment(tmp_path: Path) -> None:
     target = tmp_path / "venvs" / "default"
     target.mkdir(parents=True)
     (target / "stale").write_text("old", encoding="utf-8")
@@ -54,30 +54,23 @@ def test_cpu_venv_uses_uv_without_cache(tmp_path: Path) -> None:
 
     assert venv.path == target
     assert not (target / "stale").exists()
-    assert manager.commands[0][:4] == [
-        "uv",
-        "--no-cache",
-        "venv",
-        "--python",
-    ]
-    assert sys.executable in manager.commands[0]
-    assert "--seed" in manager.commands[0]
+    assert manager.commands[0][:3] == [sys.executable, "-m", "venv"]
     assert "--system-site-packages" not in manager.commands[0]
-    assert all(command[:2] == ["uv", "--no-cache"] for command in manager.commands)
     pip_commands = [
         command
         for command in manager.commands
-        if command[2:5] == ["pip", "install", "--python"]
+        if command[1:5] == ["-m", "pip", "install", "--disable-pip-version-check"]
     ]
     assert pip_commands
     assert all(command.count("install") == 1 for command in pip_commands)
+    assert all("--no-cache-dir" not in command for command in pip_commands)
     assert any(
         f"torch=={venv_manager.CPU_TORCH_VERSION}" in command
         for command in pip_commands
     )
 
 
-def test_npu_venv_uses_uv_and_keeps_system_packages(tmp_path: Path) -> None:
+def test_npu_venv_uses_pip_and_keeps_system_packages(tmp_path: Path) -> None:
     manager = RecordingManager(
         tmp_path,
         tmp_path / "venvs",
@@ -88,6 +81,7 @@ def test_npu_venv_uses_uv_and_keeps_system_packages(tmp_path: Path) -> None:
 
     manager.ensure()
 
+    assert manager.commands[0][:3] == [sys.executable, "-m", "venv"]
     assert "--system-site-packages" in manager.commands[0]
     assert not any(
         f"torch=={venv_manager.CPU_TORCH_VERSION}" in command
