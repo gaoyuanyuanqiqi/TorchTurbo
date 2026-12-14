@@ -199,6 +199,7 @@ jobs:
           CI_VENV_ROOT: /tmp/turbo-ci-venv
         run: |
           set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/scripts${PYTHONPATH:+:$PYTHONPATH}"
           mkdir -p "$RUNNER_TEMP/ci-result"
           python3 -m ci execute \
             --plan "$RUNNER_TEMP/ci-plan/plan.json" \
