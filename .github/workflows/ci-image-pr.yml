@@ -83,7 +83,6 @@ jobs:
   image:
     name: Image ${{ matrix.image_id }}
     needs: dispatch
-    if: needs.dispatch.outputs.image_count != '0'
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(vars.CI_IMAGE_MAX_PARALLEL || '3') }}
