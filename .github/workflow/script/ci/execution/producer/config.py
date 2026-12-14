@@ -149,18 +149,12 @@ class ConfigReader:
                 path = f"platforms.{target}.images.{variant}"
                 self._check(image_id not in runtime_images, path, "duplicate image ID")
                 if image.kind == "host":
-                    runtime_images[image_id] = RuntimeImage(
-                        image_id, target, "host", image.ref
-                    )
+                    runtime_images[image_id] = RuntimeImage(image_id, target, "host", image.ref)
                     continue
                 try:
                     spec = build_image_spec(
-                        self.root,
-                        image_id=image_id,
-                        target=target,
-                        where=path,
-                        build=image.build,
-                        publish=image.publish,
+                        self.root, image_id=image_id, target=target, where=path,
+                        build=image.build, publish=image.publish,
                     )
                 except ImageError as exc:
                     self.issues.append(_diagnostic(path, str(exc)))
@@ -173,9 +167,7 @@ class ConfigReader:
                     ))
                     continue
                 dockerfiles[spec.dockerfile] = image_id
-                runtime_images[image_id] = RuntimeImage(
-                    image_id, target, "container", image.ref
-                )
+                runtime_images[image_id] = RuntimeImage(image_id, target, "container", image.ref)
                 image_specs[image_id] = spec
         return runtime_images, image_specs
 
@@ -194,10 +186,8 @@ class ConfigReader:
                 )
         for target, platform in config.platforms.items():
             self._validate_platform(target, platform)
-        for name, suite in (
-            ("pytest", config.tests.pytest),
-            ("integration", config.tests.integration),
-        ):
+        for name, suite in (("pytest", config.tests.pytest),
+                            ("integration", config.tests.integration)):
             self._validate_suite(config, f"tests.{name}", suite)
         self._validate_profiles(config, runtime_images)
 
@@ -206,51 +196,30 @@ class ConfigReader:
         runner = platform.runner
         capacities = runner.capacities
         self._check(bool(target.strip()), path, "target name must not be empty")
-        self._check(
-            platform.device in DEVICES,
-            f"{path}.device",
-            f"unknown device {platform.device!r}",
-        )
+        self._check(platform.device in DEVICES, f"{path}.device",
+                    f"unknown device {platform.device!r}")
         self._check(bool(platform.images), f"{path}.images", "must not be empty")
-        self._check(
-            bool(capacities) and all(capacity >= 1 for capacity in capacities),
-            f"{path}.runner.capacities",
-            "must contain capacities >= 1",
-        )
-        self._check(
-            len(capacities) == len(set(capacities)),
-            f"{path}.runner.capacities",
-            "must not contain duplicate values",
-        )
-        self._check(
-            bool(runner.label) != bool(runner.label_prefix),
-            f"{path}.runner",
-            "set exactly one of label or label_prefix",
-        )
+        self._check(bool(capacities) and all(capacity >= 1 for capacity in capacities),
+                    f"{path}.runner.capacities", "must contain capacities >= 1")
+        self._check(len(capacities) == len(set(capacities)),
+                    f"{path}.runner.capacities", "must not contain duplicate values")
+        self._check(bool(runner.label) != bool(runner.label_prefix), f"{path}.runner",
+                    "set exactly one of label or label_prefix")
         if runner.label:
-            self._check(
-                len(set(capacities)) == 1,
-                f"{path}.runner.label",
-                "requires exactly one capacity",
-            )
+            self._check(len(set(capacities)) == 1, f"{path}.runner.label",
+                        "requires exactly one capacity")
         for variant in platform.images:
-            self._check(
-                bool(variant.strip()),
-                f"{path}.images.{variant}",
-                "variant name must not be empty",
-            )
+            self._check(bool(variant.strip()), f"{path}.images.{variant}",
+                        "variant name must not be empty")
 
     def _validate_suite(self, config: CiConfig, path: str, suite: SuiteConfig) -> None:
         for device in suite.timeout_minutes:
-            self._check(device in DEVICES, f"{path}.timeout_minutes.{device}",
-                        "unknown device")
+            self._check(device in DEVICES, f"{path}.timeout_minutes.{device}", "unknown device")
         for name, override in suite.overrides.items():
             if override.venv is not None:
-                self._check(
-                    override.venv in config.venvs,
-                    f"{path}.overrides.{name}.venv",
-                    f"unknown venv {override.venv!r}",
-                )
+                self._check(override.venv in config.venvs,
+                            f"{path}.overrides.{name}.venv",
+                            f"unknown venv {override.venv!r}")
 
     def _validate_profiles(
         self,
@@ -258,8 +227,7 @@ class ConfigReader:
         runtime_images: dict[str, RuntimeImage],
     ) -> None:
         for name in PROFILE_NAMES:
-            self._check(name in config.profiles, "profiles",
-                        f"required profile {name!r} is missing")
+            self._check(name in config.profiles, "profiles", f"required profile {name!r} is missing")
         for profile_name, selections in config.profiles.items():
             path = f"profiles.{profile_name}"
             self._check(bool(selections), path, "at least one selection is required")
@@ -268,30 +236,23 @@ class ConfigReader:
                 where = f"{path}[{index}]"
                 self._check(selection.image in runtime_images, f"{where}.image",
                             f"unknown image {selection.image!r}")
-                self._check(selection.image not in seen_images, where,
-                            "duplicate image selection")
+                self._check(selection.image not in seen_images, where, "duplicate image selection")
                 seen_images.add(selection.image)
                 self._validate_selection(selection.pytest_dirs, f"{where}.pytest_dirs")
                 for directory in selection.pytest_dirs or ():
-                    self._check(
-                        directory == "all"
-                        or (bool(directory.strip()) and "/" not in directory),
-                        f"{where}.pytest_dirs",
-                        f"{directory!r} must be a top-level directory or 'all'",
-                    )
-                self._validate_selection(
-                    selection.integration_cases,
-                    f"{where}.integration_cases",
-                )
+                    self._check(directory == "all"
+                                or (bool(directory.strip()) and "/" not in directory),
+                                f"{where}.pytest_dirs",
+                                f"{directory!r} must be a top-level directory or 'all'")
+                self._validate_selection(selection.integration_cases,
+                                         f"{where}.integration_cases")
                 for case_id in selection.integration_cases or ():
                     if case_id == "all":
                         continue
                     suite, separator, case = case_id.partition("/")
-                    self._check(
-                        bool(suite and separator and case),
-                        f"{where}.integration_cases",
-                        f"invalid integration case selector {case_id!r}",
-                    )
+                    self._check(bool(suite and separator and case),
+                                f"{where}.integration_cases",
+                                f"invalid integration case selector {case_id!r}")
 
     def _validate_selection(self, values: list[str] | None, path: str) -> None:
         self._check(values is not None, path, "must be explicit: use [all] or []")
@@ -299,8 +260,7 @@ class ConfigReader:
             return
         self._check("all" not in values or len(values) == 1, path,
                     "[all] cannot be combined with other values")
-        self._check(len(values) == len(set(values)), path,
-                    "must not contain duplicate values")
+        self._check(len(values) == len(set(values)), path, "must not contain duplicate values")
 
     def _check(self, condition: bool, path: str, message: str) -> None:
         if not condition:

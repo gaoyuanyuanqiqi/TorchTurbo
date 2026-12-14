@@ -54,7 +54,7 @@ def test_unmarked_test_defaults_to_cpu(tmp_path: Path) -> None:
     )
 
     assert errors == []
-    assert fact.devices == ("cpu",)
+    assert tuple(fact.ranks_by_device) == ("cpu",)
     assert fact.ranks_by_device == {"cpu": 1}
 
 
@@ -66,7 +66,7 @@ def test_explicit_multi_marker_sets_device_and_minimum_rank(tmp_path: Path) -> N
     )
 
     assert errors == []
-    assert fact.devices == ("npu",)
+    assert tuple(fact.ranks_by_device) == ("npu",)
     assert fact.ranks_by_device == {"npu": 2}
 
 
@@ -77,7 +77,7 @@ def test_unmarked_cpu_multiprocess_rank_is_detected(tmp_path: Path) -> None:
     )
 
     assert errors == []
-    assert fact.devices == ("cpu",)
+    assert tuple(fact.ranks_by_device) == ("cpu",)
     assert fact.ranks_by_device == {"cpu": 4}
 
 
@@ -103,7 +103,7 @@ def test_module_marker_list_sets_devices_and_ranks(tmp_path: Path) -> None:
     )
 
     assert errors == []
-    assert fact.devices == ("cpu", "npu")
+    assert tuple(fact.ranks_by_device) == ("cpu", "npu")
     assert fact.ranks_by_device == {"cpu": 1, "npu": 1}
 
 
@@ -116,7 +116,7 @@ def test_parametrized_world_size_sets_rank(tmp_path: Path) -> None:
     )
 
     assert errors == []
-    assert fact.devices == ("cpu",)
+    assert tuple(fact.ranks_by_device) == ("cpu",)
     assert fact.ranks_by_device == {"cpu": 4}
 
 
@@ -130,7 +130,7 @@ def test_mixed_marked_and_unmarked_tests(tmp_path: Path) -> None:
     )
 
     assert errors == []
-    assert fact.devices == ("cpu", "npu")
+    assert tuple(fact.ranks_by_device) == ("cpu", "npu")
     assert fact.ranks_by_device == {"cpu": 1, "npu": 2}
 
 

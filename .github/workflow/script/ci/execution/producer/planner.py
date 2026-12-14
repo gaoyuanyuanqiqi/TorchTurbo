@@ -42,8 +42,6 @@ class PlanError(DiagnosticError):
 
 @dataclass(frozen=True)
 class PlanOptions:
-    """Invocation options that select and shape one execution plan."""
-
     ci_type: str
     image_filter: str = ""
     target_filter: str = ""
@@ -60,12 +58,11 @@ class PlanOptions:
 
 @dataclass(frozen=True)
 class _Selection:
-    """One profile row with its facts already filtered by device and scope."""
-
     image: RuntimeImage
     device: str
     pytest: tuple[PytestFact, ...]
     integration: tuple[IntegrationFact, ...]
+
 
 @dataclass
 class _PytestGroup:
@@ -86,29 +83,19 @@ def slugify(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-") or "job"
 
 
-def _values(value: str) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(
-        part for part in re.split(r"[,\s]+", value.strip()) if part
-    ))
-
-
 def _runner_choice(
     runner: RunnerConfig,
     target: str,
     ranks: int,
 ) -> tuple[str, str]:
-    capacities = sorted({
-        capacity for capacity in runner.capacities if capacity >= ranks
-    })
+    capacities = sorted(capacity for capacity in runner.capacities if capacity >= ranks)
     if not capacities:
         raise PlanError([_issue(
-            f"platforms.{target}.runner.capacities",
-            f"no runner capacity >= {ranks}",
-            "missing-runner",
+            f"platforms.{target}.runner.capacities", f"no runner capacity >= {ranks}",
+            "missing-runner"
         )])
     capacity = capacities[0]
-    label = runner.label or f"{runner.label_prefix}-{capacity}"
-    return label, f"{target}/{capacity}"
+    return runner.label or f"{runner.label_prefix}-{capacity}", f"{target}/{capacity}"
 
 
 def _framework_venv_name(framework: str | None) -> str | None:
@@ -144,7 +131,7 @@ def _select_profile(
             f"unknown image {options.image_filter!r}",
             "unknown-image",
         ),)
-    targets = set(_values(options.target_filter))
+    targets = set(options.target_filter.replace(",", " ").split())
     selections: list[_Selection] = []
     issues: list[Diagnostic] = []
     matched_targets: set[str] = set()
@@ -350,40 +337,21 @@ def _job(
     task_defs: tuple[tuple[str, PytestSpec | IntegrationSpec], ...],
     timeout: int | None,
 ) -> Job:
-    runner_label, runner_name = _runner_choice(
-        config.platforms[target].runner,
-        target,
-        ranks,
-    )
+    runner_label, runner_name = _runner_choice(config.platforms[target].runner, target, ranks)
     if timeout is None:
         raise PlanError([_issue(
-            f"tests.{kind}.timeout_minutes.{device}",
-            f"missing {kind} timeout",
-            "missing-timeout",
+            f"tests.{kind}.timeout_minutes.{device}", f"missing {kind} timeout",
+            "missing-timeout"
         )])
     job_id = _claim_job_id(slugify(base), job_ids, runner_name)
     venv = config.venvs[venv_name]
     return Job(
-        id=job_id,
-        kind=kind,
-        timeout_minutes=timeout,
+        id=job_id, kind=kind, timeout_minutes=timeout,
         runtime=Runtime(
-            device,
-            target,
-            ranks,
-            runner_label,
-            "--user root",
-            image,
-            VenvSpec(
-                venv_name,
-                tuple(venv.requirements),
-                tuple(venv.overrides),
-            ),
+            device, target, ranks, runner_label, "--user root", image,
+            VenvSpec(venv_name, tuple(venv.requirements), tuple(venv.overrides)),
         ),
-        tasks=tuple(
-            TestTask(f"{job_id}/{task_id}", spec)
-            for task_id, spec in task_defs
-        ),
+        tasks=tuple(TestTask(f"{job_id}/{task_id}", spec) for task_id, spec in task_defs),
     )
 
 
@@ -405,27 +373,18 @@ def _pytest_job(
     task_defs = tuple(
         (
             f"{slugify(directory)}-{slugify(group.device)}",
-            PytestSpec(
-                directory=directory,
-                device_marker=_marker(group.device),
-                test_files=tuple(sorted(fact.path for fact in facts)),
-            ),
+            PytestSpec(directory, tuple(sorted(fact.path for fact in facts)),
+                       _marker(group.device)),
         )
         for directory, facts in sorted(by_directory.items())
     )
     try:
         return _job(
-            config,
-            job_ids,
+            config, job_ids,
             base=f"pytest-{group.device}-{group.image.image_id}-{group.venv_name}",
-            kind="pytest",
-            device=group.device,
-            target=group.target,
-            ranks=group.max_ranks,
-            image=group.image,
-            venv_name=group.venv_name,
-            task_defs=task_defs,
-            timeout=timeout,
+            kind="pytest", device=group.device, target=group.target,
+            ranks=group.max_ranks, image=group.image, venv_name=group.venv_name,
+            task_defs=task_defs, timeout=timeout,
         )
     except PlanError as exc:
         issues.extend(exc.issues)
@@ -496,14 +455,10 @@ def _integration_jobs(
             seen.add(dedupe)
             try:
                 jobs.append(_job(
-                    config,
-                    job_ids,
+                    config, job_ids,
                     base=f"integration-{case.suite}-{case.case_id}",
-                    kind="integration",
-                    device=case.device,
-                    target=target,
-                    ranks=case.ranks,
-                    image=image,
+                    kind="integration", device=case.device, target=target,
+                    ranks=case.ranks, image=image,
                     venv_name=_resolve_venv_name(
                         config,
                         config.tests.integration.overrides.get(case.case_id),
@@ -513,19 +468,12 @@ def _integration_jobs(
                     task_defs=((
                         "run",
                         IntegrationSpec(
-                            suite=case.suite,
-                            case_id=case.case_id,
-                            framework=case.framework,
-                            runner_script=(
-                                "tests/integration_tests/scripts/run_tests.py"
-                            ),
+                            case.suite, case.case_id, case.framework,
+                            "tests/integration_tests/scripts/run_tests.py",
                         ),
                     ),),
                     timeout=_timeout(
-                        config,
-                        "integration",
-                        case.device,
-                        (case.case_id,),
+                        config, "integration", case.device, (case.case_id,)
                     ),
                 ))
             except PlanError as exc:
@@ -548,14 +496,9 @@ def _build_jobs(
 
     pytest_jobs, pytest_issues = _pytest_jobs(config, selections, images)
     integration_jobs, integration_issues = _integration_jobs(
-        config,
-        selections,
-        images,
+        config, selections, images
     )
-    jobs = sorted(
-        (*pytest_jobs, *integration_jobs),
-        key=lambda job: job.id,
-    )
+    jobs = sorted((*pytest_jobs, *integration_jobs), key=lambda job: job.id)
     return tuple(jobs), (*pytest_issues, *integration_issues)
 
 
@@ -567,9 +510,5 @@ def build_plan(
     jobs, issues = _build_jobs(config, facts, options)
     if issues:
         raise PlanError(issues)
-    plan = ExecutionPlan(
-        plan_id="",
-        ci_type=options.ci_type,
-        jobs=jobs,
-    )
+    plan = ExecutionPlan(plan_id="", ci_type=options.ci_type, jobs=jobs)
     return replace(plan, plan_id=plan_digest(plan))

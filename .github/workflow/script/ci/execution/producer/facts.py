@@ -20,7 +20,6 @@ INTEGRATION_SUITE_DIRECTORY = INTEGRATION_ROOT / "test_suite"
 MODEL_DATASET_DIR = Path(".github/workflow/script/ci/execution/consumer/runtime")
 DEVICE_MARKERS = frozenset({"cpu", "npu", "gpu"})
 MULTI_MARKERS = {"multi_npu": "npu", "multi_gpu": "gpu"}
-REQUIRED_MARKERS = ("cpu", "npu", "multi_npu", "gpu", "multi_gpu", "integration")
 RANK_PARAMETERS = frozenset({"world_size", "nprocs", "num_processes", "rank_size"})
 
 
@@ -35,10 +34,6 @@ class PytestFact:
     framework: str | None
     model_type: str | None
     ranks_by_device: Mapping[str, int]
-
-    @property
-    def devices(self) -> tuple[str, ...]:
-        return tuple(sorted(self.ranks_by_device))
 
 
 @dataclass(frozen=True)
@@ -92,29 +87,15 @@ def _marker_names(node: ast.AST) -> set[str]:
 def _collect_pytest_module_markers(module: ast.Module) -> frozenset[str]:
     names: set[str] = set()
     for node in module.body:
-        if isinstance(node, ast.Assign):
-            targets, value = node.targets, node.value
-        elif isinstance(node, ast.AnnAssign):
-            targets, value = [node.target], node.value
-        else:
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
             continue
-        if value is not None and any(
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        if any(
             isinstance(target, ast.Name) and target.id == "pytestmark"
             for target in targets
         ):
-            names |= _marker_names(value)
+            names |= _marker_names(node.value)
     return frozenset(names)
-
-
-def _collect_pytest_functions(
-    module: ast.Module,
-) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
-    return [
-        node
-        for node in ast.walk(module)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name.startswith("test")
-    ]
 
 
 class _PytestRankVisitor(ast.NodeVisitor):
@@ -167,13 +148,10 @@ class _PytestRankVisitor(ast.NodeVisitor):
             return 1
         if isinstance(parameters, str):
             parameters = [part.strip() for part in parameters.split(",")]
-        if not isinstance(parameters, (list, tuple)) or not isinstance(
-            values, (list, tuple)
-        ):
+        if not isinstance(parameters, (list, tuple)) or not isinstance(values, (list, tuple)):
             return 1
         indexes = [
-            index
-            for index, name in enumerate(parameters)
+            index for index, name in enumerate(parameters)
             if isinstance(name, str) and name in RANK_PARAMETERS
         ]
         required = 1
@@ -215,7 +193,11 @@ def _collect_pytest_facts(root: Path) -> tuple[list[PytestFact], list[Diagnostic
         except (OSError, SyntaxError) as exc:
             issues.append(_issue(relative, f"cannot parse test file: {exc}"))
             continue
-        tests = _collect_pytest_functions(module)
+        tests = [
+            node for node in ast.walk(module)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("test")
+        ]
         if not tests:
             continue
         directory, framework, model_type = _collect_pytest_path_metadata(relative)
