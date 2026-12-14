@@ -35,6 +35,10 @@ def test_v2_pr_entries_have_disjoint_triggers(repo_root: Path) -> None:
     assert _triggers(code)["pull_request"]["paths-ignore"] == ["docker/**/Dockerfile*"]
     assert "workflow_dispatch" not in _triggers(code)
     assert _triggers(image)["pull_request_target"]["paths"] == ["docker/**/Dockerfile*"]
+    assert _triggers(image)["pull_request_target"]["branches"] == [
+        "main",
+        "ci/pr-replay-baseline",
+    ]
     assert code["concurrency"]["group"] == (
         "ci-pr-${{ github.event.pull_request.number }}"
     )
