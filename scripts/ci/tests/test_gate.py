@@ -325,12 +325,12 @@ def test_planner_issue_path_is_not_a_task_id(pr_plan) -> None:
         status="failed",
         errors=(Diagnostic(
             code="lint",
-            location=".github/workflow/script/ci/x.py",
+            location="scripts/ci/x.py",
             message="bad",
         ),),
     )
     failure = decide_planner_output(output).failures[0]
-    assert failure["path"] == ".github/workflow/script/ci/x.py"
+    assert failure["path"] == "scripts/ci/x.py"
     assert "task_id" not in failure
 
 

@@ -28,7 +28,7 @@ def select_images(
         raise ImageSelectionError(
             "changed Dockerfiles are not mapped to "
             "platforms.*.images.*.build.dockerfile "
-            "in .github/workflow/script/ci/config/ci_config.yml: "
+            "in scripts/ci/config/ci_config.yml: "
             + ", ".join(unmatched)
         )
     selected = {by_dockerfile[path].image_id: by_dockerfile[path]

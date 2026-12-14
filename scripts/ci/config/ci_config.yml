@@ -26,16 +26,16 @@ platforms:
 
 venvs:
   default:
-    requirements: [.github/workflow/script/ci/config/envs/default.txt]
+    requirements: [scripts/ci/config/envs/default.txt]
   qwen4_exp:
-    requirements: [.github/workflow/script/ci/config/envs/qwen4_exp.txt]
+    requirements: [scripts/ci/config/envs/qwen4_exp.txt]
   llamafactory_v0:
-    requirements: [.github/workflow/script/ci/config/envs/llamafactory_v0.txt]
+    requirements: [scripts/ci/config/envs/llamafactory_v0.txt]
   msswift:
-    requirements: [.github/workflow/script/ci/config/envs/msswift.txt]
+    requirements: [scripts/ci/config/envs/msswift.txt]
     overrides: ["datasets==5.0.1"]
   qwen4_exp_msswift:
-    requirements: [.github/workflow/script/ci/config/envs/msswift.txt]
+    requirements: [scripts/ci/config/envs/msswift.txt]
     overrides: ["datasets==5.0.1"]
 
 tests:

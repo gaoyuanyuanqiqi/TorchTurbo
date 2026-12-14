@@ -78,7 +78,7 @@ def _config() -> dict:
 
 
 def _write_repo(root: Path) -> Path:
-    config = root / ".github/workflow/script/ci/config/ci_config.yml"
+    config = root / "scripts/ci/config/ci_config.yml"
     config.parent.mkdir(parents=True)
     config.write_text(
         yaml.safe_dump(_config(), sort_keys=False),

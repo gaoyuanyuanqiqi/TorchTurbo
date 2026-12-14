@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[5]
-CI_SCRIPT_ROOT = ROOT / ".github/workflow/script"
+ROOT = Path(__file__).resolve().parents[3]
+CI_SCRIPT_ROOT = ROOT / "scripts"
 if str(CI_SCRIPT_ROOT) not in sys.path:
     sys.path.insert(0, str(CI_SCRIPT_ROOT))
 
