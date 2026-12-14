@@ -3,21 +3,11 @@
 from __future__ import annotations
 
 import os
-import shutil
 import signal
 import subprocess
-import sys
 import threading
 import time
-from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
-
-CLEANUP_TIMEOUT_SECONDS = 20
-TRAINING_OUTPUT_DIR = Path("/tmp/tblf-sft")
-TRAIN_PROCS = "run_lf\\.py|run_swift\\.py|torchrun|deepspeed"
-TMP_PATTERNS = ("tt_*.yaml", "tt_pytest_files.txt", "train.log", "after.txt",
-                "pytest.log", "pytest.xml", "turbo.log")
 
 
 def _terminate(process: subprocess.Popen[str], sig: int) -> None:
@@ -79,54 +69,3 @@ def run_stream(
 def timeout_budget(deadline: float, requested_seconds: int) -> tuple[int, bool]:
     remaining = max(0, int(deadline - time.monotonic()))
     return min(requested_seconds, remaining), remaining < requested_seconds
-
-
-def _run(command: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(command, capture_output=True, text=True, timeout=CLEANUP_TIMEOUT_SECONDS)
-
-
-def _remove(path: Path) -> None:
-    if path.is_dir():
-        shutil.rmtree(path, ignore_errors=True)
-    else:
-        path.unlink(missing_ok=True)
-
-
-@contextmanager
-def _step(lines: list[str], name: str) -> Iterator[None]:
-    try:
-        yield
-    except (OSError, subprocess.SubprocessError) as exc:
-        lines.append(f"::warning::{name} cleanup failed: {exc}")
-
-
-def cleanup_environment(log_path: Path) -> None:
-    lines = ["=== env cleanup ==="]
-    with _step(lines, "process"):
-        left = _run(["pgrep", "-af", TRAIN_PROCS])
-        if left.returncode == 0 and left.stdout.strip():
-            lines += ["--- leftover processes ---", left.stdout.strip()]
-            _run(["pkill", "-9", "-f", TRAIN_PROCS])
-        else:
-            lines.append("no leftover training process")
-    with _step(lines, "temporary files"):
-        for pattern in TMP_PATTERNS:
-            for path in Path("/tmp").glob(pattern):
-                _remove(path)
-    with _step(lines, "training output"):
-        if TRAINING_OUTPUT_DIR.is_dir():
-            if (TRAINING_OUTPUT_DIR / ".tt-complete").is_file():
-                lines.append(f"checkpoint complete marker found, keeping {TRAINING_OUTPUT_DIR}")
-            else:
-                lines.append(f"no completeness marker, clearing partial output in {TRAINING_OUTPUT_DIR}")
-                for child in TRAINING_OUTPUT_DIR.iterdir():
-                    _remove(child)
-    lines.append("=== env cleanup done ===")
-    text = "\n".join(lines) + "\n"
-    print(text, end="")
-    try:
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        with log_path.open("a", encoding="utf-8") as log:
-            log.write(text)
-    except OSError as exc:
-        print(f"::warning::could not write cleanup log: {exc}", file=sys.stderr)
