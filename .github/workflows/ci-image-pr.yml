@@ -1,7 +1,7 @@
 name: CI Image PR  # GitHub-recognized image workflow.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     branches: [main, ci/pr-replay-baseline]
     paths:
