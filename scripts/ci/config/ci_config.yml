@@ -16,6 +16,7 @@ platforms:
     images:
       cann90:
         kind: container
+        ref: swr.cn-north-12.myhuaweicloud.com/ascend/torchturbo_npu@sha256:00713f55d4e478059aa67ab7f6b8703de2cd9c7f5a0bc8c24251e8f0ad0374b1
         build:
           dockerfile: docker/npu/Dockerfile_aarch64
           platform: linux/arm64
