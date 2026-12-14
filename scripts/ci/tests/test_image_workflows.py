@@ -55,6 +55,30 @@ def test_v2_pr_entries_have_disjoint_triggers(repo_root: Path) -> None:
     )
 
 
+def test_pr_target_checkouts_allow_fork_pull_request_refs(
+    repo_root: Path,
+) -> None:
+    image_pr = _workflow(repo_root, "ci-image-pr.yml")
+    dispatch_checkout = next(
+        step
+        for step in image_pr["jobs"]["dispatch"]["steps"]
+        if step.get("uses") == "actions/checkout@v4"
+    )
+    assert dispatch_checkout["with"]["allow-unsafe-pr-checkout"] is True
+
+    for name in ("ci-image-pipeline.yml", "ci-test-pipeline.yml"):
+        document = _workflow(repo_root, name)
+        for job in document["jobs"].values():
+            for step in job.get("steps", []):
+                if step.get("uses") != "actions/checkout@v4":
+                    continue
+                if "checkout_ref" not in str(step.get("with", {}).get("ref", "")):
+                    continue
+                assert step["with"]["allow-unsafe-pr-checkout"] == (
+                    "${{ startsWith(inputs.checkout_ref, 'refs/pull/') }}"
+                )
+
+
 def test_ci_routes_the_actual_change_mode_and_reports_one_gate(
     repo_root: Path,
 ) -> None:

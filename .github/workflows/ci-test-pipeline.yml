@@ -55,6 +55,7 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.checkout_ref || github.sha }}
+          allow-unsafe-pr-checkout: ${{ startsWith(inputs.checkout_ref, 'refs/pull/') }}
           persist-credentials: false
 
       - uses: ./.github/actions/setup-ci
@@ -110,6 +111,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.checkout_ref || github.sha }}
+          allow-unsafe-pr-checkout: ${{ startsWith(inputs.checkout_ref, 'refs/pull/') }}
           persist-credentials: false
 
       - uses: ./.github/actions/setup-ci
@@ -162,6 +164,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.checkout_ref || github.sha }}
+          allow-unsafe-pr-checkout: ${{ startsWith(inputs.checkout_ref, 'refs/pull/') }}
           persist-credentials: false
 
       - name: Install uv

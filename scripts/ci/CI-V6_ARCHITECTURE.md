@@ -574,7 +574,8 @@ workflow；不再存在 `mixed` 模式或独立 CPU preflight。
 4. Executor 失败通过退出码传递，不在 workflow 中重复判断。
 5. 最终 Gate 是唯一合并判断点。
 6. Image build 和 alias promotion 不进入普通测试 Job 图。
-7. Fork image PR 必须通过 `ci:image:build` label 审批。
+7. Fork image PR 必须通过 `ci:image:build` label 审批；公开仓库需在
+   Actions Policies 中允许 `pull_request_target`。
 
 ## 13. 本地验证
 
