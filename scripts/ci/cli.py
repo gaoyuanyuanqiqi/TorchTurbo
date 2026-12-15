@@ -30,43 +30,38 @@ def _parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--output", default="")
+
     classify = commands.add_parser("classify", help="Classify changed files.")
     classify.add_argument("--changed-files", default="-")
 
-    plan = commands.add_parser("plan", help="Build an execution plan.")
+    plan = commands.add_parser("plan", help="Build an execution plan.", parents=[common])
     plan.add_argument("--ci-type", choices=PROFILE_NAMES, default="pull_request")
     plan.add_argument("--image-binding", action="append", default=[], metavar="IMAGE_ID=DIGEST_REF")
     plan.add_argument("--image-filter", default="")
     plan.add_argument("--target-filter", default="")
-    _common(plan)
 
     commands.add_parser("execute", help="Execute one planned job.", add_help=False)
     commands.add_parser("gate", help="Evaluate a plan and its job results.", add_help=False)
 
     image = commands.add_parser("image", help="Manage runtime images.")
     image_commands = image.add_subparsers(dest="image_command", required=True)
-    image_plan = image_commands.add_parser("plan", help="Select changed images.")
+    image_plan = image_commands.add_parser("plan", help="Select changed images.", parents=[common])
     image_plan.add_argument("--changed-files", required=True)
-    _common(image_plan)
 
-    image_build = image_commands.add_parser("build", help="Build or reuse an image.")
+    image_build = image_commands.add_parser("build", help="Build or reuse an image.", parents=[common])
     selector = image_build.add_mutually_exclusive_group(required=True)
     selector.add_argument("--image")
     selector.add_argument("--dockerfile")
     image_build.add_argument("--max-jobs", default="auto")
     image_build.add_argument("--force", action="store_true")
-    _common(image_build)
 
-    image_promote = image_commands.add_parser("promote", help="Promote a tested image.")
+    image_promote = image_commands.add_parser("promote", help="Promote a tested image.", parents=[common])
     image_promote.add_argument("--image", required=True)
     image_promote.add_argument("--digest", default="")
     image_promote.add_argument("--dry-run", action="store_true")
-    _common(image_promote)
     return parser
-
-
-def _common(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--output", default="")
 
 
 def _parse_image_bindings(values: list[str]) -> dict[str, str]:
@@ -79,7 +74,7 @@ def _parse_image_bindings(values: list[str]) -> dict[str, str]:
                     Diagnostic(
                         code="invalid-image-binding",
                         location="image_binding",
-                        message=(f"bad --image-binding {value!r}; " "expected IMAGE_ID=DIGEST_REF"),
+                        message=f"bad --image-binding {value!r}; expected IMAGE_ID=DIGEST_REF",
                     )
                 ]
             )
@@ -102,10 +97,7 @@ def _run_classify(args: argparse.Namespace) -> int:
 def _run_plan(args: argparse.Namespace) -> int:
     from .execution.producer.config import load_config
     from .execution.producer.matrix import github_outputs
-    from .execution.producer.planner import (
-        PlanOptions,
-        build_plan,
-    )
+    from .execution.producer.planner import PlanOptions, build_plan
 
     root = repository_root()
     plan: ExecutionPlan | None = None
@@ -259,7 +251,3 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001 - CLI maps domain errors to exit 2
         print(f"::error::{exc}", file=sys.stderr)
         return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main())
