@@ -109,7 +109,10 @@ def test_image_pipeline_passes_candidate_binding(repo_root: Path) -> None:
     assert pipeline["jobs"]["tests"]["with"]["artifact_prefix"] == (
         "image-${{ needs.build.outputs.image_id }}"
     )
-    assert "if" not in pipeline["jobs"]["tests"]
+    assert pipeline["jobs"]["tests"]["if"] == (
+        "github.event_name != 'workflow_dispatch' || "
+        "needs.build.outputs.built == 'true'"
+    )
     assert "change_mode" not in pipeline["jobs"]["tests"]["with"]
     assert "image_binding" in test_pipeline[True]["workflow_call"]["inputs"]
     assert "change_mode" not in test_pipeline[True]["workflow_call"]["inputs"]
@@ -128,6 +131,9 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     )
     assert pipeline["jobs"]["build"]["outputs"]["digest"] == (
         "${{ steps.image.outputs.digest }}"
+    )
+    assert pipeline["jobs"]["build"]["outputs"]["built"] == (
+        "${{ steps.image.outputs.built }}"
     )
     assert set(manual) == {"dockerfile", "force"}
     assert manual["dockerfile"]["required"] is True
@@ -164,7 +170,11 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     )
     promote = pipeline["jobs"]["promote"]
     assert promote["needs"] == ["build", "tests"]
-    assert promote["if"] == "github.event_name == 'workflow_dispatch'"
+    assert "always()" in promote["if"]
+    assert "github.event_name == 'workflow_dispatch'" in promote["if"]
+    assert "needs.build.result == 'success'" in promote["if"]
+    assert "needs.tests.result == 'success'" in promote["if"]
+    assert "needs.tests.result == 'skipped'" in promote["if"]
     assert promote["uses"] == "./.github/workflows/ci-image-promote.yml"
     assert promote["with"] == {
         "image_id": "${{ needs.build.outputs.image_id }}",

@@ -47,6 +47,7 @@ jobs:
       image_id: ${{ steps.image.outputs.image_id }}
       ref: ${{ steps.image.outputs.ref }}
       digest: ${{ steps.image.outputs.digest }}
+      built: ${{ steps.image.outputs.built }}
     concurrency:
       group: ci-image-build-${{ inputs.image_id || inputs.dockerfile }}-${{ inputs.checkout_ref || github.sha }}
       cancel-in-progress: false
@@ -108,6 +109,7 @@ jobs:
   tests:
     name: Candidate tests ${{ inputs.image_id || inputs.dockerfile }}
     needs: build
+    if: github.event_name != 'workflow_dispatch' || needs.build.outputs.built == 'true'
     uses: ./.github/workflows/ci-test-pipeline.yml
     with:
       checkout_ref: ${{ inputs.checkout_ref }}
@@ -118,7 +120,11 @@ jobs:
   promote:
     name: Promote ${{ inputs.image_id || inputs.dockerfile }}
     needs: [build, tests]
-    if: github.event_name == 'workflow_dispatch'
+    if: |
+      always() &&
+      github.event_name == 'workflow_dispatch' &&
+      needs.build.result == 'success' &&
+      (needs.tests.result == 'success' || needs.tests.result == 'skipped')
     uses: ./.github/workflows/ci-image-promote.yml
     with:
       image_id: ${{ needs.build.outputs.image_id }}
