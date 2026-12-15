@@ -31,10 +31,6 @@ def _issue(path: str, message: str, code: str = "invalid-plan") -> Diagnostic:
     return Diagnostic(code=code, location=path, message=message)
 
 
-class PlanError(DiagnosticError):
-    """Raised when selected work cannot be compiled into a valid plan."""
-
-
 @dataclass(frozen=True)
 class PlanOptions:
     ci_type: str
@@ -45,7 +41,7 @@ class PlanOptions:
     def __post_init__(self) -> None:
         if self.ci_type not in PROFILE_NAMES:
             message = f"unknown ci_type {self.ci_type!r}"
-            raise PlanError((_issue("plan.ci_type", message, "invalid-ci-type"),))
+            raise DiagnosticError((_issue("plan.ci_type", message, "invalid-ci-type"),))
 
 
 @dataclass(frozen=True)
@@ -122,29 +118,25 @@ def _select_profile(
         entries = (
             sorted(config.tests.pytest.dirs.items())
             if "all" in pytest_dirs
-            else (
-                (directory, config.tests.pytest.dirs.get(directory))
-                for directory in pytest_dirs
-            )
+            else ((directory, config.tests.pytest.dirs.get(directory)) for directory in pytest_dirs)
         )
         for directory, jobs in entries:
             if jobs is None:
-                issues.append(_issue(
-                    f"{where}.pytest_dirs",
-                    f"unknown pytest directory {directory!r}",
-                    "unknown-pytest-directory",
-                ))
+                issues.append(
+                    _issue(
+                        f"{where}.pytest_dirs",
+                        f"unknown pytest directory {directory!r}",
+                        "unknown-pytest-directory",
+                    )
+                )
                 continue
             pytest_selections.extend(jobs)
         selected_cases = tuple(
             case
             for case in facts.integration
-            if "all" in integration_cases
-            or f"{case.suite}/{case.case_id}" in integration_cases
+            if "all" in integration_cases or f"{case.suite}/{case.case_id}" in integration_cases
         )
-        integration_facts = tuple(
-            case for case in selected_cases if case.device == device
-        )
+        integration_facts = tuple(case for case in selected_cases if case.device == device)
         issues.extend(
             _issue(
                 f"{where}.integration_cases.{case.suite}/{case.case_id}",
@@ -219,9 +211,7 @@ def _resolve_plan_images(
                 continue
             spec = config.image_specs.get(image_id)
             if spec is None:
-                issues.append(
-                    _issue(where, "no image build specification", "image-resolution")
-                )
+                issues.append(_issue(where, "no image build specification", "image-resolution"))
                 continue
             try:
                 ref = resolve_image(spec).ref
@@ -284,9 +274,7 @@ def _job_plan(
         return None
     if timeout is None:
         timeout_path = (
-            "tests.pytest.timeout_minutes"
-            if kind == "pytest"
-            else f"tests.integration.timeout_minutes.{device}"
+            "tests.pytest.timeout_minutes" if kind == "pytest" else f"tests.integration.timeout_minutes.{device}"
         )
         issues.append(
             _issue(
@@ -307,9 +295,7 @@ def _job_plan(
         runner_label=runner_label,
         image=image,
         venv_name=venv_name,
-        tasks=tuple(
-            TestTask(f"{job_id}/{task_id}", spec) for task_id, spec in task_defs
-        ),
+        tasks=tuple(TestTask(f"{job_id}/{task_id}", spec) for task_id, spec in task_defs),
     )
 
 
@@ -433,9 +419,7 @@ def _build_jobs(
     if issues:
         return (), issues
 
-    jobs = tuple(
-        _materialize_job(config, plan, images[plan.image.image_id]) for plan in plans
-    )
+    jobs = tuple(_materialize_job(config, plan, images[plan.image.image_id]) for plan in plans)
     return jobs, ()
 
 
@@ -446,6 +430,6 @@ def build_plan(
 ) -> ExecutionPlan:
     jobs, issues = _build_jobs(config, facts, options)
     if issues:
-        raise PlanError(issues)
+        raise DiagnosticError(issues)
     plan = ExecutionPlan(plan_id="", ci_type=options.ci_type, jobs=jobs)
     return replace(plan, plan_id=plan_digest(plan))

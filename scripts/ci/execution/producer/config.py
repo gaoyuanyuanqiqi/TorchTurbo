@@ -32,10 +32,6 @@ FRAMEWORK_VENVS = {
 }
 
 
-class CiConfigError(DiagnosticError):
-    """Raised when CI configuration or a cross-reference is invalid."""
-
-
 def _diagnostic(path: str, message: str) -> Diagnostic:
     return Diagnostic(code="invalid-ci-config", location=path, message=message)
 
@@ -119,7 +115,7 @@ class ConfigReader:
         config = self._images(self._parse())
         self._validate(config)
         if self.issues:
-            raise CiConfigError(self.issues)
+            raise DiagnosticError(self.issues)
         return config
 
     def _parse(self) -> CiConfig:
@@ -129,7 +125,7 @@ class ConfigReader:
             return OmegaConf.to_object(merged)
         except (OSError, ValueError, YAMLError, OmegaConfBaseException) as exc:
             message = str(exc).splitlines()[0] or type(exc).__name__
-            raise CiConfigError([_diagnostic(self._error_location(exc), message)]) from exc
+            raise DiagnosticError([_diagnostic(self._error_location(exc), message)]) from exc
 
     def _images(self, config: CiConfig) -> CiConfig:
         runtime_images: dict[str, RuntimeImage] = {}
@@ -346,7 +342,7 @@ def bind_image_refs(
             issues.append(_diagnostic(f"runtime_images.{name}.ref", "must be digest-pinned"))
         runtime_images[name] = replace(image, ref=ref)
     if issues:
-        raise CiConfigError(issues)
+        raise DiagnosticError(issues)
     return replace(config, runtime_images=runtime_images)
 
 

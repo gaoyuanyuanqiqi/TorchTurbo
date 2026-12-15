@@ -4,9 +4,9 @@ from dataclasses import replace
 
 import pytest
 
+from ci.contracts.base import DiagnosticError
 from ci.execution.producer.config import (
     CiConfig,
-    CiConfigError,
     bind_image_refs,
 )
 
@@ -24,9 +24,7 @@ def test_runtime_images_use_target_variant_ids(config: CiConfig) -> None:
     assert config.runtime_images["cpu-default"].kind == "host"
     assert config.runtime_images["npu-a3-cann90"].target == "npu-a3"
     assert config.runtime_images["npu-a3-cann90"].kind == "container"
-    assert config.runtime_images["npu-a3-cann90"].ref.startswith(
-        "test.invalid/npu-a3-cann90@sha256:"
-    )
+    assert config.runtime_images["npu-a3-cann90"].ref.startswith("test.invalid/npu-a3-cann90@sha256:")
 
 
 def test_venv_definitions_use_adapter_requirement_files(config: CiConfig) -> None:
@@ -35,12 +33,8 @@ def test_venv_definitions_use_adapter_requirement_files(config: CiConfig) -> Non
         "llamafactory_v0",
         "msswift",
     }
-    assert config.venvs["llamafactory_v0"].requirements == [
-        "scripts/ci/config/envs/llamafactory_v0.txt"
-    ]
-    assert config.venvs["msswift"].requirements == [
-        "scripts/ci/config/envs/msswift.txt"
-    ]
+    assert config.venvs["llamafactory_v0"].requirements == ["scripts/ci/config/envs/llamafactory_v0.txt"]
+    assert config.venvs["msswift"].requirements == ["scripts/ci/config/envs/msswift.txt"]
 
 
 def test_tests_declare_pytest_jobs_and_suite_settings(config: CiConfig) -> None:
@@ -50,16 +44,10 @@ def test_tests_declare_pytest_jobs_and_suite_settings(config: CiConfig) -> None:
         "npu": 60,
         "gpu": 60,
     }
-    assert [
-        (job.id, job.venv, job.ranks, job.paths)
-        for job in config.tests.pytest.dirs["engine"]
-    ] == [
+    assert [(job.id, job.venv, job.ranks, job.paths) for job in config.tests.pytest.dirs["engine"]] == [
         ("pytest-engine", "default", 2, ["tests/unit_tests/engine"])
     ]
-    assert [
-        (job.id, job.venv, job.ranks, job.paths)
-        for job in config.tests.pytest.dirs["adapters"]
-    ] == [
+    assert [(job.id, job.venv, job.ranks, job.paths) for job in config.tests.pytest.dirs["adapters"]] == [
         (
             "pytest-adapters-llamafactory-v0",
             "llamafactory_v0",
@@ -79,15 +67,10 @@ def test_profiles_select_directories_and_cases(config: CiConfig) -> None:
     pr = config.profiles["pull_request"]
     assert pr[0].image == "cpu-default"
     assert pr[0].pytest_dirs == []
-    assert pr[0].integration_cases == [
-        "base_suite/qwen3_5_moe/sft_2cpu"
-    ]
+    assert pr[0].integration_cases == ["base_suite/qwen3_5_moe/sft_2cpu"]
     assert pr[1].image == "npu-a3-cann90"
     assert pr[1].pytest_dirs == ["engine", "adapters"]
-    assert pr[1].integration_cases == [
-        "base_suite/bailing_v3/sft_16npu",
-        "base_suite/qwen3_5_moe/sft_2npu"
-    ]
+    assert pr[1].integration_cases == ["base_suite/bailing_v3/sft_16npu", "base_suite/qwen3_5_moe/sft_2npu"]
     nightly = config.profiles["nightly"]
     assert nightly[0].pytest_dirs == []
     assert nightly[1].pytest_dirs == ["engine", "adapters"]
@@ -95,17 +78,15 @@ def test_profiles_select_directories_and_cases(config: CiConfig) -> None:
 
 
 def test_bind_image_refs_requires_known_images(config: CiConfig) -> None:
-    with pytest.raises(CiConfigError, match="no image definition"):
+    with pytest.raises(DiagnosticError, match="no image definition"):
         bind_image_refs(config, {"missing": DIGEST_REF})
 
 
 def test_bind_image_refs_requires_digest_for_containers(
     config: CiConfig,
 ) -> None:
-    with pytest.raises(CiConfigError, match="digest-pinned"):
-        bind_image_refs(config, {
-            "npu-a3-cann90": "registry.example/team/image:tag"
-        })
+    with pytest.raises(DiagnosticError, match="digest-pinned"):
+        bind_image_refs(config, {"npu-a3-cann90": "registry.example/team/image:tag"})
 
 
 def test_bind_image_refs_skips_unrequired_containers(config: CiConfig) -> None:

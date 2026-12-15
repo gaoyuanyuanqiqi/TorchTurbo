@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from ci.contracts.base import DiagnosticError
 from ci.contracts.image_contract import ResolvedImage
 from ci.contracts.planner_contract import (
     ExecutionPlan,
@@ -19,7 +20,6 @@ from ci.execution.producer.config import (
 from ci.execution.producer.facts import CiFacts
 from ci.execution.producer.matrix import matrix_outputs
 from ci.execution.producer.planner import (
-    PlanError,
     PlanOptions,
     _resolve_venv_name,
     _select_profile,
@@ -55,10 +55,7 @@ def test_pull_request_profile(
         "pytest-adapters-msswift",
         "pytest-engine",
     ]
-    bailing = next(
-        job for job in pr_plan.jobs
-        if job.id == "integration-base-suite-bailing-v3-sft-16npu"
-    )
+    bailing = next(job for job in pr_plan.jobs if job.id == "integration-base-suite-bailing-v3-sft-16npu")
     assert bailing.runtime.ranks == 16
     assert bailing.runtime.runner_label == "linux-aarch64-a3-800i-16"
     for job in pr_plan.jobs:
@@ -67,26 +64,17 @@ def test_pull_request_profile(
         if job.kind == "pytest":
             assert job.runtime.device == "npu"
             assert job.runtime.image.image_id == "npu-a3-cann90"
-            assert all(
-                isinstance(task.spec, PytestSpec)
-                for task in job.tasks
-            )
+            assert all(isinstance(task.spec, PytestSpec) for task in job.tasks)
         if job.runtime.device == "cpu":
             assert job.runtime.runner_label == "ubuntu-22.04-arm"
         else:
-            assert job.runtime.runner_label.startswith(
-                "linux-aarch64-a3-800i-"
-            )
+            assert job.runtime.runner_label.startswith("linux-aarch64-a3-800i-")
 
 
 def test_pytest_jobs_expand_static_definitions(
     pr_plan: ExecutionPlan,
 ) -> None:
-    jobs = {
-        job.id: job
-        for job in pr_plan.jobs
-        if job.kind == "pytest"
-    }
+    jobs = {job.id: job for job in pr_plan.jobs if job.kind == "pytest"}
     assert [
         (
             job.id,
@@ -147,46 +135,56 @@ def test_profile_pytest_dirs_select_static_jobs(
             },
         )
         plan = _build_plan(candidate, facts)
-        assert [
-            job.id for job in plan.jobs if job.kind == "pytest"
-        ] == expected
+        assert [job.id for job in plan.jobs if job.kind == "pytest"] == expected
 
 
 def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
-    assert _resolve_venv_name(
-        config,
-        "qwen4_exp",
-        "msswift",
-    ) == "msswift"
-    assert _resolve_venv_name(
-        config,
-        "bailing_v3",
-        "llamafactory",
-    ) == "llamafactory_v0"
-    assert _resolve_venv_name(
-        config,
-        "qwen4_exp",
-        None,
-    ) == "default"
-    assert _resolve_venv_name(
-        config,
-        "unknown",
-        None,
-    ) == "default"
-
-    case = next(
-        item for item in facts.integration
-        if item.case_id == "qwen3_5_moe/sft_2npu"
+    assert (
+        _resolve_venv_name(
+            config,
+            "qwen4_exp",
+            "msswift",
+        )
+        == "msswift"
     )
-    assert _resolve_venv_name(
-        config,
-        case.model_type,
-        case.framework,
-    ) == "llamafactory_v0"
+    assert (
+        _resolve_venv_name(
+            config,
+            "bailing_v3",
+            "llamafactory",
+        )
+        == "llamafactory_v0"
+    )
+    assert (
+        _resolve_venv_name(
+            config,
+            "qwen4_exp",
+            None,
+        )
+        == "default"
+    )
+    assert (
+        _resolve_venv_name(
+            config,
+            "unknown",
+            None,
+        )
+        == "default"
+    )
+
+    case = next(item for item in facts.integration if item.case_id == "qwen3_5_moe/sft_2npu")
+    assert (
+        _resolve_venv_name(
+            config,
+            case.model_type,
+            case.framework,
+        )
+        == "llamafactory_v0"
+    )
 
 
 def test_plan_options_reject_unknown_ci_type() -> None:
-    with pytest.raises(PlanError, match="unknown ci_type") as error:
+    with pytest.raises(DiagnosticError, match="unknown ci_type") as error:
         PlanOptions(ci_type="unknown")
     assert error.value.issues[0].code == "invalid-ci-type"
 
@@ -206,11 +204,7 @@ def test_nightly_profile(
     assert Counter(job.kind for job in nightly_plan.jobs) == {
         "pytest": 3,
     }
-    pytest_jobs = {
-        job.id
-        for job in nightly_plan.jobs
-        if job.kind == "pytest"
-    }
+    pytest_jobs = {job.id for job in nightly_plan.jobs if job.kind == "pytest"}
     assert {
         "pytest-adapters-llamafactory-v0",
         "pytest-adapters-msswift",
@@ -232,16 +226,10 @@ def test_target_filter_slices_profile(
 ) -> None:
     cpu = _build_plan(config, facts, target_filter="cpu")
     assert {job.runtime.device for job in cpu.jobs} == {"cpu"}
-    assert all(
-        job.runtime.image.image_id == "cpu-default"
-        for job in cpu.jobs
-    )
+    assert all(job.runtime.image.image_id == "cpu-default" for job in cpu.jobs)
     npu = _build_plan(config, facts, target_filter="npu-a3")
     assert {job.runtime.device for job in npu.jobs} == {"npu"}
-    assert all(
-        job.runtime.image.image_id == "npu-a3-cann90"
-        for job in npu.jobs
-    )
+    assert all(job.runtime.image.image_id == "npu-a3-cann90" for job in npu.jobs)
 
 
 def test_internal_scope_selects_images_and_targets(
@@ -265,9 +253,7 @@ def test_internal_scope_selects_images_and_targets(
         replace(options, target_filter="cpu"),
     )
     assert cpu_issues == ()
-    assert [item.image.image_id for item in cpu_selections] == [
-        "cpu-default"
-    ]
+    assert [item.image.image_id for item in cpu_selections] == ["cpu-default"]
 
 
 def test_required_images_support_unbound_containers(
@@ -287,11 +273,7 @@ def test_required_images_support_unbound_containers(
         facts,
         image_bindings={"npu-a3-cann90": REF},
     )
-    assert next(
-        job.runtime.image.ref
-        for job in plan.jobs
-        if job.runtime.image.image_id == "npu-a3-cann90"
-    ) == REF
+    assert next(job.runtime.image.ref for job in plan.jobs if job.runtime.image.image_id == "npu-a3-cann90") == REF
 
 
 def test_missing_container_binding_fails(
@@ -307,11 +289,12 @@ def test_missing_container_binding_fails(
             image.image_id: image,
         },
     )
+
     def fail_resolution(*args, **kwargs):
         raise RegistryError("registry unavailable")
 
     monkeypatch.setattr(planner, "resolve_image", fail_resolution)
-    with pytest.raises(PlanError, match="registry unavailable"):
+    with pytest.raises(DiagnosticError, match="registry unavailable"):
         _build_plan(unbound, facts)
 
 
@@ -339,7 +322,7 @@ def test_image_binding_requires_full_digest(
     config: CiConfig,
     facts: CiFacts,
 ) -> None:
-    with pytest.raises(PlanError, match="repository@sha256"):
+    with pytest.raises(DiagnosticError, match="repository@sha256"):
         _build_plan(
             config,
             facts,
@@ -360,9 +343,7 @@ def test_build_plan_resolves_required_image(
     monkeypatch.setattr(
         planner,
         "resolve_image",
-        lambda spec: ResolvedImage(
-            image.image_id, "npu-a3", "container", REF
-        ),
+        lambda spec: ResolvedImage(image.image_id, "npu-a3", "container", REF),
     )
 
     plan = _build_plan(unbound, facts)
@@ -377,15 +358,6 @@ def test_matrix_container_jobs_use_image_kind(
 ) -> None:
     plan = _build_plan(config, facts)
     matrices = matrix_outputs(plan, config)
-    assert all(
-        item["image_ref"]
-        for item in matrices["container_jobs"]
-    )
-    assert all(
-        item["display_name"] == item["job_id"]
-        for item in matrices["container_jobs"]
-    )
-    assert any(
-        job.runtime.device == "npu"
-        for job in plan.jobs
-    )
+    assert all(item["image_ref"] for item in matrices["container_jobs"])
+    assert all(item["display_name"] == item["job_id"] for item in matrices["container_jobs"])
+    assert any(job.runtime.device == "npu" for job in plan.jobs)
