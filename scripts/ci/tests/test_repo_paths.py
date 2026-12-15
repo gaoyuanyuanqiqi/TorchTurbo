@@ -18,7 +18,9 @@ def test_docs_paths_are_documentation_only() -> None:
     assert is_docs_path("docs/design.md")
     assert is_docs_path("docs/assets/overview.png")
     assert is_docs_path("README.md")
+    assert is_docs_path("README_zh.md")
     assert is_docs_path("CHANGELOG.rst")
+    assert is_docs_path("scripts/dataset/README.md")
     assert is_docs_path("LICENSE")
     assert is_docs_path("NOTICE")
 
@@ -29,6 +31,11 @@ def test_code_and_config_paths_are_not_documentation_only() -> None:
     assert not is_docs_path(".github/workflows/ci-pr.yml")
     assert not is_docs_path("scripts/ci/execution/producer/planner.py")
     assert not is_docs_path("pytest.ini")
+    assert not is_docs_path("tests/fixtures/prompt.md")
+    assert not is_docs_path("tests/fixtures/readme_fixture.md")
+    assert not is_docs_path(".github/PULL_REQUEST_TEMPLATE.md")
+    assert not is_docs_path("README_TEMPLATE.md")
+    assert not is_docs_path(".agents/skills/torchturbo-add-op/SKILL.md")
 
 
 def test_only_dockerfiles_are_image_inputs() -> None:

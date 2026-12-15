@@ -8,8 +8,18 @@ from pathlib import PurePosixPath
 from typing import Iterable
 
 DOC_DIRS = frozenset({"docs"})
+DOC_ROOT_NAMES = frozenset(
+    {
+        "AGENTS.md",
+        "CHANGELOG.md",
+        "CHANGELOG.rst",
+        "CLAUDE.md",
+        "CONTRIBUTING.md",
+        "README_zh.md",
+    }
+)
 DOC_NAMES = frozenset({"LICENSE", "NOTICE"})
-DOC_SUFFIXES = frozenset({".adoc", ".md", ".rst"})
+README_NAMES = frozenset({"readme", "readme.md", "readme.rst", "readme.adoc"})
 IMAGE_ROOT = "docker"
 
 
@@ -28,8 +38,11 @@ def is_docs_path(path: str) -> bool:
     parsed = _parsed_path(path)
     if parsed is None:
         return False
-    in_docs = bool(parsed.parts) and parsed.parts[0] in DOC_DIRS
-    return in_docs or parsed.name in DOC_NAMES or parsed.suffix.lower() in DOC_SUFFIXES
+    if (parsed.parts and parsed.parts[0] in DOC_DIRS) or parsed.name in DOC_NAMES:
+        return True
+    if len(parsed.parts) == 1 and parsed.name in DOC_ROOT_NAMES:
+        return True
+    return parsed.name.lower() in README_NAMES
 
 
 def is_dockerfile_path(path: str) -> bool:

@@ -42,6 +42,13 @@ def test_v2_pr_entries_have_disjoint_triggers(repo_root: Path) -> None:
     )
 
 
+def test_pr_entries_include_all_file_changes(repo_root: Path) -> None:
+    for name in ("ci-pr.yml", "ci-image-pr.yml"):
+        runs = _run_text(_workflow(repo_root, name))
+        assert "git diff --name-only --no-renames" in runs
+        assert "--diff-filter=" not in runs
+
+
 def test_ci_routes_the_actual_change_mode_and_reports_one_gate(
     repo_root: Path,
 ) -> None:
@@ -281,7 +288,7 @@ def test_ci_checks_preserve_the_original_title_and_ruff_behavior(
     )
     assert ruff_job["runs-on"] == "ubuntu-latest"
     assert "ref" not in checkout["with"]
-    assert "--diff-filter=ACM" in collect["run"]
+    assert "--diff-filter=ACM --no-renames" in collect["run"]
     assert (
         'range=("${{ github.event.pull_request.base.sha }}" "${{ github.sha }}")'
         in collect["run"]

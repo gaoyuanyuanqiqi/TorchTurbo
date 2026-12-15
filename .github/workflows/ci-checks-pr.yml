@@ -83,7 +83,7 @@ jobs:
           else
             range=(HEAD~1 HEAD)
           fi
-          git diff --name-only --diff-filter=ACM \
+          git diff --name-only --diff-filter=ACM --no-renames \
             "${range[@]}" -- '*.py' > changed.txt
           if [ -s changed.txt ]; then
             {

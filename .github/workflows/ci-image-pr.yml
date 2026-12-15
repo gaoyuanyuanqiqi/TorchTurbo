@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           changed="$RUNNER_TEMP/changed.txt"
-          git diff --name-only --diff-filter=AM --no-renames \
+          git diff --name-only --no-renames \
             "$BASE_SHA...HEAD" > "$changed"
           change_mode=$(
             python3 -m ci classify --changed-files "$changed"
