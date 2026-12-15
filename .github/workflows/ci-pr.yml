@@ -1,0 +1,98 @@
+name: CI PR
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    paths-ignore:
+      - "docker/**/Dockerfile*"
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  dispatch:
+    name: Dispatch
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 10
+    outputs:
+      change_mode: ${{ steps.route.outputs.change_mode }}
+      ci_type: ${{ steps.route.outputs.ci_type }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-ci
+
+      - name: Route
+        id: route
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          set -euo pipefail
+          changed="$RUNNER_TEMP/changed.txt"
+          git diff --name-only --no-renames \
+            "$BASE_SHA...HEAD" > "$changed"
+          change_mode=$(
+            python3 -m ci classify \
+              --changed-files "$changed"
+          )
+
+          ci_type=pull_request
+          if [[ ",$LABELS," == *,ci:full,* ]]; then
+            ci_type=nightly
+          fi
+
+          printf 'change_mode=%s\n' "$change_mode" >> "$GITHUB_OUTPUT"
+          printf 'ci_type=%s\n' "$ci_type" >> "$GITHUB_OUTPUT"
+          printf 'change_mode=%s; ci_type=%s\n' \
+            "$change_mode" "$ci_type" >> "$GITHUB_STEP_SUMMARY"
+
+  test-pipeline:
+    name: Test Pipeline
+    needs: dispatch
+    if: needs.dispatch.outputs.change_mode == 'code'
+    uses: ./.github/workflows/ci-test-pipeline.yml
+    with:
+      ci_type: ${{ needs.dispatch.outputs.ci_type }}
+      artifact_prefix: ci
+
+  ci-gate:
+    name: ci-gate
+    needs: [dispatch, test-pipeline]
+    if: always()
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Check workflow result
+        env:
+          DISPATCH_RESULT: ${{ needs.dispatch.result }}
+          TEST_RESULT: ${{ needs.test-pipeline.result }}
+          CHANGE_MODE: ${{ needs.dispatch.outputs.change_mode }}
+        run: |
+          set -euo pipefail
+          if [ "$DISPATCH_RESULT" != success ]; then
+            echo "::error::dispatch finished with result $DISPATCH_RESULT"
+            exit 1
+          fi
+          if [ "$TEST_RESULT" != success ]; then
+            if [ "$CHANGE_MODE" != code ] && [ "$TEST_RESULT" = skipped ]; then
+              echo "test pipeline skipped for change_mode=$CHANGE_MODE"
+            else
+              echo "::error::test pipeline finished with result $TEST_RESULT"
+              exit 1
+            fi
+          fi
+          echo "CI gate passed" >> "$GITHUB_STEP_SUMMARY"

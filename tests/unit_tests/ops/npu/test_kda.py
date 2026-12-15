@@ -15,7 +15,6 @@ import torch
 pytest.importorskip("fla_npu")
 
 from torchturbo.ops import OpPolicy, get_or_create_ops  # noqa: E402
-from torchturbo.runtime import TurboDevice  # noqa: E402
 from torchturbo.runtime.npu import NpuRuntime  # noqa: E402
 
 
