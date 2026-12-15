@@ -9,6 +9,7 @@ from typing import Any, Mapping
 DOWNLOAD_ENV = "CI_MODEL_DATASET_DOWNLOAD"
 REMOTE_SOURCES = {"huggingface", "modelscope"}
 TRUE_VALUES = {"1", "true", "yes", "on"}
+FALSE_VALUES = {"0", "false", "no", "off"}
 
 
 class ModelDatasetError(ValueError):
@@ -19,7 +20,9 @@ def allow_download_from_env(environ: Mapping[str, str] | None = None) -> bool:
     env = os.environ if environ is None else environ
     if DOWNLOAD_ENV in env:
         return env[DOWNLOAD_ENV].strip().lower() in TRUE_VALUES
-    return env.get("GITHUB_EVENT_NAME") in {"schedule", "workflow_dispatch"}
+    if env.get("GITHUB_EVENT_NAME") in {"schedule", "workflow_dispatch"}:
+        return True
+    return env.get("HF_HUB_OFFLINE", "").strip().lower() in FALSE_VALUES
 
 
 def resolve_model_dataset_args(

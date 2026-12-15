@@ -270,6 +270,21 @@ def test_download_policy_defaults_to_offline_for_pr_and_local() -> None:
     assert allow_download_from_env({"CI_MODEL_DATASET_DOWNLOAD": "0"}) is False
 
 
+def test_case_offline_setting_can_enable_pr_downloads() -> None:
+    assert allow_download_from_env({
+        "GITHUB_EVENT_NAME": "pull_request_target",
+        "HF_HUB_OFFLINE": "0",
+    }) is True
+    assert allow_download_from_env({
+        "GITHUB_EVENT_NAME": "pull_request_target",
+        "HF_HUB_OFFLINE": "1",
+    }) is False
+    assert allow_download_from_env({
+        "CI_MODEL_DATASET_DOWNLOAD": "0",
+        "HF_HUB_OFFLINE": "0",
+    }) is False
+
+
 def test_local_source_requires_an_existing_path(tmp_path: Path) -> None:
     with pytest.raises(ModelDatasetError, match="path does not exist"):
         resolve_model_dataset_args(
