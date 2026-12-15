@@ -10,8 +10,7 @@ from ...contracts.planner_contract import ExecutionPlan
 
 def matrix_outputs(plan: ExecutionPlan) -> dict[str, list[dict[str, Any]]]:
     """Build platform matrix entries without embedding full job payloads."""
-    output = {f"{device}_jobs": [] for device in ("cpu", "npu", "gpu")}
-    output["container_jobs"] = []
+    output = {"cpu_jobs": [], "container_jobs": []}
     for job in plan.jobs:
         item = {
             "job_id": job.id,
@@ -23,7 +22,8 @@ def matrix_outputs(plan: ExecutionPlan) -> dict[str, list[dict[str, Any]]]:
             "container_options": job.runtime.container_options,
             "timeout_minutes": job.timeout_minutes,
         }
-        output[f"{job.runtime.device}_jobs"].append(item)
+        if job.runtime.device == "cpu":
+            output["cpu_jobs"].append(item)
         if job.runtime.image.kind == "container":
             output["container_jobs"].append(item)
     return output

@@ -9,14 +9,6 @@ on:
       checkout_ref:
         required: true
         type: string
-      max_jobs:
-        required: false
-        default: auto
-        type: string
-      force:
-        required: false
-        default: false
-        type: boolean
     secrets:
       SWR_USERNAME:
         required: true
@@ -76,13 +68,11 @@ jobs:
         env:
           IMAGE_ID: ${{ inputs.image_id }}
           DOCKERFILE: ${{ inputs.dockerfile }}
-          MAX_JOBS: ${{ inputs.max_jobs || 'auto' }}
-          FORCE: ${{ inputs.force }}
+          FORCE: ${{ inputs.force || false }}
         run: |
           set -euo pipefail
           args=(
             python3 -m ci image build
-            --max-jobs "$MAX_JOBS"
             --output "$RUNNER_TEMP/image-result.json"
           )
           if [ -n "$DOCKERFILE" ]; then

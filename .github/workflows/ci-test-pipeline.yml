@@ -121,7 +121,6 @@ jobs:
 
       - name: Execute
         env:
-          RUNNER_LABEL: ${{ matrix.runner }}
           CI_VENV_ROOT: ${{ runner.temp }}/turbo-ci-venv
         run: |
           set -euo pipefail
@@ -171,7 +170,6 @@ jobs:
 
       - name: Execute
         env:
-          RUNNER_LABEL: ${{ matrix.runner }}
           CI_VENV_ROOT: /tmp/turbo-ci-venv
         run: |
           set -euo pipefail

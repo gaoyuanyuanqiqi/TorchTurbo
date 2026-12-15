@@ -61,14 +61,7 @@ jobs:
           changed="$RUNNER_TEMP/changed.txt"
           git diff --name-only --no-renames \
             "$BASE_SHA...HEAD" > "$changed"
-          change_mode=$(
-            python3 -m ci classify --changed-files "$changed"
-          )
-          if [ "$change_mode" != image ]; then
-            echo "::error::image entry requires image mode; got $change_mode"
-            exit 1
-          fi
-          python3 -m ci image plan  --changed-files "$changed"
+          python3 -m ci image plan --changed-files "$changed"
 
   cpu-precheck:
     name: CPU precheck
