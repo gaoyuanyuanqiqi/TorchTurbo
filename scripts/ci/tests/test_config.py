@@ -43,7 +43,7 @@ def test_venv_definitions_use_adapter_requirement_files(config: CiConfig) -> Non
     ]
 
 
-def test_tests_only_declare_timeouts_and_exceptions(config: CiConfig) -> None:
+def test_tests_declare_pytest_jobs_and_suite_settings(config: CiConfig) -> None:
     assert config.tests.pytest.timeout_minutes == {
         "cpu": 40,
         "npu": 60,
@@ -58,6 +58,29 @@ def test_tests_only_declare_timeouts_and_exceptions(config: CiConfig) -> None:
         "tests/unit_tests/models/bailing_moe_v3_vl/test_lf_image_parity.py"
     ].venv == "llamafactory_v0"
     assert config.tests.integration.overrides == {}
+    assert [
+        (job.id, job.venv, job.ranks, job.paths)
+        for job in config.tests.pytest.dirs["engine"]
+    ] == [
+        ("pytest-engine", "default", 2, ["tests/unit_tests/engine"])
+    ]
+    assert [
+        (job.id, job.venv, job.ranks, job.paths)
+        for job in config.tests.pytest.dirs["adapters"]
+    ] == [
+        (
+            "pytest-adapters-llamafactory-v0",
+            "llamafactory_v0",
+            1,
+            ["tests/unit_tests/adapters/llamafactory_v0"],
+        ),
+        (
+            "pytest-adapters-msswift",
+            "msswift",
+            1,
+            ["tests/unit_tests/adapters/msswift"],
+        ),
+    ]
 
 
 def test_profiles_select_directories_and_cases(config: CiConfig) -> None:

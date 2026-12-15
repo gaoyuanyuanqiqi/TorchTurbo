@@ -45,6 +45,26 @@ tests:
         venv: llamafactory_v0
       tests/unit_tests/models/bailing_moe_v3_vl/test_swift_integration.py:
         venv: msswift
+    dirs:
+      engine:
+        - id: pytest-engine
+          venv: default
+          ranks: 2
+          paths:
+            - tests/unit_tests/engine
+
+      adapters:
+        - id: pytest-adapters-llamafactory-v0
+          venv: llamafactory_v0
+          ranks: 1
+          paths:
+            - tests/unit_tests/adapters/llamafactory_v0
+
+        - id: pytest-adapters-msswift
+          venv: msswift
+          ranks: 1
+          paths:
+            - tests/unit_tests/adapters/msswift
 
   integration:
     timeout_minutes: {cpu: 40, npu: 60, gpu: 60}

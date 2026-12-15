@@ -81,8 +81,23 @@ class SuiteConfig:
 
 
 @dataclass(frozen=True)
+class PytestJobConfig:
+    id: str
+    venv: str
+    ranks: int
+    paths: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class PytestConfig:
+    timeout_minutes: dict[str, int]
+    overrides: dict[str, OverrideConfig] = field(default_factory=dict)
+    dirs: dict[str, list[PytestJobConfig]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class TestsConfig:
-    pytest: SuiteConfig
+    pytest: PytestConfig
     integration: SuiteConfig
 
 
@@ -186,9 +201,8 @@ class ConfigReader:
                 )
         for target, platform in config.platforms.items():
             self._validate_platform(target, platform)
-        for name, suite in (("pytest", config.tests.pytest),
-                            ("integration", config.tests.integration)):
-            self._validate_suite(config, f"tests.{name}", suite)
+        self._validate_pytest(config)
+        self._validate_suite(config, "tests.integration", config.tests.integration)
         self._validate_profiles(config, runtime_images)
 
     def _validate_platform(self, target: str, platform: PlatformConfig) -> None:
@@ -212,7 +226,12 @@ class ConfigReader:
             self._check(bool(variant.strip()), f"{path}.images.{variant}",
                         "variant name must not be empty")
 
-    def _validate_suite(self, config: CiConfig, path: str, suite: SuiteConfig) -> None:
+    def _validate_suite(
+        self,
+        config: CiConfig,
+        path: str,
+        suite: SuiteConfig | PytestConfig,
+    ) -> None:
         for device in suite.timeout_minutes:
             self._check(device in DEVICES, f"{path}.timeout_minutes.{device}", "unknown device")
         for name, override in suite.overrides.items():
@@ -220,6 +239,35 @@ class ConfigReader:
                 self._check(override.venv in config.venvs,
                             f"{path}.overrides.{name}.venv",
                             f"unknown venv {override.venv!r}")
+
+    def _validate_pytest(self, config: CiConfig) -> None:
+        path = "tests.pytest"
+        pytest = config.tests.pytest
+        self._validate_suite(config, path, pytest)
+        seen_ids: set[str] = set()
+        for directory, jobs in pytest.dirs.items():
+            directory_path = f"{path}.dirs.{directory}"
+            self._check(bool(directory.strip()), directory_path,
+                        "directory name must not be empty")
+            for index, job in enumerate(jobs):
+                where = f"{directory_path}[{index}]"
+                self._check(bool(job.id.strip()), f"{where}.id", "must not be empty")
+                self._check(job.id not in seen_ids, f"{where}.id",
+                            "duplicate pytest job ID")
+                seen_ids.add(job.id)
+                self._check(job.venv in config.venvs, f"{where}.venv",
+                            f"unknown venv {job.venv!r}")
+                self._check(job.ranks >= 1, f"{where}.ranks", "must be >= 1")
+                self._check(
+                    bool(job.paths) and all(item.strip() for item in job.paths),
+                    f"{where}.paths",
+                    "must not be empty",
+                )
+                self._check(
+                    len(job.paths) == len(set(job.paths)),
+                    f"{where}.paths",
+                    "must not contain duplicate values",
+                )
 
     def _validate_profiles(
         self,
@@ -244,6 +292,10 @@ class ConfigReader:
                                 or (bool(directory.strip()) and "/" not in directory),
                                 f"{where}.pytest_dirs",
                                 f"{directory!r} must be a top-level directory or 'all'")
+                    if directory != "all":
+                        self._check(directory in config.tests.pytest.dirs,
+                                    f"{where}.pytest_dirs",
+                                    f"unknown pytest directory {directory!r}")
                 self._validate_selection(selection.integration_cases,
                                          f"{where}.integration_cases")
                 for case_id in selection.integration_cases or ():
