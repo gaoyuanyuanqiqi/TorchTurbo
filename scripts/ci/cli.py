@@ -20,7 +20,7 @@ from .tools.json_io import (
     read_lines,
     write_json_output,
 )
-from .tools.paths import repository_root
+from .tools.repository import repository_root
 
 
 def _parser() -> argparse.ArgumentParser:

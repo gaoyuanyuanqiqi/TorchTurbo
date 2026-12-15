@@ -75,7 +75,7 @@ scripts/ci/
   tools/
     changed_files.py
     json_io.py
-    paths.py
+    repository.py
 
   tests/
 ```

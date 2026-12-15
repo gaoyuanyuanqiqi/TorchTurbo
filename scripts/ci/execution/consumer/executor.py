@@ -24,7 +24,7 @@ from ...contracts.planner_contract import (
     load_planner_output,
 )
 from ...tools.json_io import canonical_json, write_json
-from ...tools.paths import repository_root
+from ...tools.repository import repository_root
 from . import job_support
 from .process import run_stream, timeout_budget
 from .runtime.device_probe import probe_command

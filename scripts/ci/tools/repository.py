@@ -1,4 +1,4 @@
-"""Repository path helpers for CI tooling."""
+"""Repository root helpers for CI tooling."""
 
 from __future__ import annotations
 
