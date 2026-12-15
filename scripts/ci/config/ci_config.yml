@@ -27,14 +27,9 @@ platforms:
 venvs:
   default:
     requirements: [scripts/ci/config/envs/default.txt]
-  qwen4_exp:
-    requirements: [scripts/ci/config/envs/qwen4_exp.txt]
   llamafactory_v0:
     requirements: [scripts/ci/config/envs/llamafactory_v0.txt]
   msswift:
-    requirements: [scripts/ci/config/envs/msswift.txt]
-    overrides: ["datasets==5.0.1"]
-  qwen4_exp_msswift:
     requirements: [scripts/ci/config/envs/msswift.txt]
     overrides: ["datasets==5.0.1"]
 

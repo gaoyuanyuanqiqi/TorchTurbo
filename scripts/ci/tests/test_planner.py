@@ -191,7 +191,7 @@ def test_integration_case_override_selects_venv(
         config.tests.integration,
         overrides={
             **config.tests.integration.overrides,
-            spec.case_id: OverrideConfig(venv="qwen4_exp"),
+            spec.case_id: OverrideConfig(venv="llamafactory_v0"),
         },
     )
     candidate = replace(
@@ -201,7 +201,7 @@ def test_integration_case_override_selects_venv(
 
     plan = _build_plan(candidate, facts)
     planned_job = next(item for item in plan.jobs if item.id == job.id)
-    assert planned_job.runtime.venv.name == "qwen4_exp"
+    assert planned_job.runtime.venv.name == "llamafactory_v0"
 
 
 def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
@@ -210,7 +210,7 @@ def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
         None,
         "qwen4_exp",
         "msswift",
-    ) == "qwen4_exp_msswift"
+    ) == "msswift"
     assert _resolve_venv_name(
         config,
         None,
@@ -222,7 +222,7 @@ def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
         None,
         "qwen4_exp",
         None,
-    ) == "qwen4_exp"
+    ) == "default"
     assert _resolve_venv_name(
         config,
         None,
@@ -267,7 +267,7 @@ def test_nightly_profile(
     nightly_plan: ExecutionPlan,
 ) -> None:
     assert Counter(job.kind for job in nightly_plan.jobs) == {
-        "pytest": 6,
+        "pytest": 4,
         "integration": 3,
     }
     pytest_dirs = {

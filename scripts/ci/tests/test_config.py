@@ -32,18 +32,13 @@ def test_runtime_images_use_target_variant_ids(config: CiConfig) -> None:
 def test_venv_definitions_use_adapter_requirement_files(config: CiConfig) -> None:
     assert set(config.venvs) == {
         "default",
-        "qwen4_exp",
         "llamafactory_v0",
         "msswift",
-        "qwen4_exp_msswift",
     }
     assert config.venvs["llamafactory_v0"].requirements == [
         "scripts/ci/config/envs/llamafactory_v0.txt"
     ]
     assert config.venvs["msswift"].requirements == [
-        "scripts/ci/config/envs/msswift.txt"
-    ]
-    assert config.venvs["qwen4_exp_msswift"].requirements == [
         "scripts/ci/config/envs/msswift.txt"
     ]
 
