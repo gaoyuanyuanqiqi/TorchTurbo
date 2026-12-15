@@ -77,15 +77,15 @@ def test_tests_declare_pytest_jobs_and_suite_settings(config: CiConfig) -> None:
 def test_profiles_select_directories_and_cases(config: CiConfig) -> None:
     pr = config.profiles["pull_request"]
     assert pr[0].image == "cpu-default"
-    assert pr[0].pytest_dirs == []
+    assert pr[0].pytest_dirs is None
     assert pr[0].integration_cases == ["base_suite/qwen3_5_moe/sft_2cpu"]
     assert pr[1].image == "npu-a3-cann90"
     assert pr[1].pytest_dirs == ["engine", "adapters"]
     assert pr[1].integration_cases == ["base_suite/bailing_v3/sft_16npu", "base_suite/qwen3_5_moe/sft_2npu"]
     nightly = config.profiles["nightly"]
-    assert nightly[0].pytest_dirs == []
-    assert nightly[1].pytest_dirs == ["engine", "adapters"]
-    assert all(selection.integration_cases == [] for selection in nightly)
+    assert [selection.image for selection in nightly] == ["npu-a3-cann90"]
+    assert nightly[0].pytest_dirs == ["engine", "adapters"]
+    assert nightly[0].integration_cases is None
 
 
 def test_bind_image_refs_requires_known_images(config: CiConfig) -> None:

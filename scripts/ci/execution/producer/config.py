@@ -331,7 +331,6 @@ class ConfigReader:
                     )
 
     def _validate_selection(self, values: list[str] | None, path: str) -> None:
-        self._check(values is not None, path, "must be explicit: use [all] or []")
         if values is None:
             return
         self._check(
