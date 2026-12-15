@@ -116,6 +116,14 @@ def test_profile_pytest_dirs_select_static_jobs(
                 "pytest-adapters-msswift",
             ],
         ),
+        (
+            ["all"],
+            [
+                "pytest-adapters-llamafactory-v0",
+                "pytest-adapters-msswift",
+                "pytest-engine",
+            ],
+        ),
     ):
         candidate = replace(
             config,
@@ -129,6 +137,23 @@ def test_profile_pytest_dirs_select_static_jobs(
         )
         plan = _build_plan(candidate)
         assert [job.id for job in plan.jobs if job.kind == "pytest"] == expected
+
+
+def test_integration_device_mismatch_is_reported(config: CiConfig) -> None:
+    profile = config.profiles["pull_request"]
+    candidate = replace(
+        config,
+        profiles={
+            **config.profiles,
+            "pull_request": [
+                replace(profile[0], integration_cases=["base_suite/bailing_v3/sft_16npu"]),
+                profile[1],
+            ],
+        },
+    )
+
+    with pytest.raises(DiagnosticError, match="case device 'npu' does not match 'cpu'"):
+        _build_plan(candidate)
 
 
 def test_venv_resolution_order(config: CiConfig) -> None:

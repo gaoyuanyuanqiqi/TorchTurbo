@@ -46,7 +46,6 @@ class PlanOptions:
 @dataclass(frozen=True)
 class _Selection:
     image: RuntimeImage
-    device: str
     pytest: tuple[PytestJobConfig, ...]
     integration: tuple[IntegrationCaseConfig, ...]
 
@@ -60,7 +59,7 @@ class _JobPlan:
     runner_label: str
     image: RuntimeImage
     venv_name: str
-    tasks: tuple[TestTask, ...]
+    task: TestTask
 
 
 def slugify(value: str) -> str:
@@ -113,21 +112,11 @@ def _select_profile(
         integration_cases = tuple(entry.integration_cases or ())
         device = config.platforms[image.target].device
         pytest_selections: list[PytestJobConfig] = []
-        entries = (
-            sorted(config.tests.pytest.dirs.items())
-            if "all" in pytest_dirs
-            else ((directory, config.tests.pytest.dirs.get(directory)) for directory in pytest_dirs)
-        )
-        for directory, jobs in entries:
-            if jobs is None:
-                issues.append(
-                    _issue(
-                        f"{where}.pytest_dirs",
-                        f"unknown pytest directory {directory!r}",
-                        "unknown-pytest-directory",
-                    )
-                )
-                continue
+        if "all" in pytest_dirs:
+            pytest_groups = config.tests.pytest.dirs.values()
+        else:
+            pytest_groups = (config.tests.pytest.dirs[name] for name in pytest_dirs)
+        for jobs in pytest_groups:
             pytest_selections.extend(jobs)
         selected_cases = tuple(
             case for case in integration_definitions if "all" in integration_cases or case.selector in integration_cases
@@ -136,7 +125,7 @@ def _select_profile(
         issues.extend(
             _issue(
                 f"{where}.integration_cases.{case.selector}",
-                f"case device {case.device!r} does not match {image.target!r}",
+                f"case device {case.device!r} does not match {device!r}",
                 "integration-device-mismatch",
             )
             for case in selected_cases
@@ -144,7 +133,6 @@ def _select_profile(
         )
         selection = _Selection(
             image,
-            device,
             tuple(pytest_selections),
             integration_selections,
         )
@@ -179,10 +167,7 @@ def _resolve_plan_images(
     images: dict[str, ResolvedImage] = {}
     issues: list[Diagnostic] = []
     for image_id in sorted(set(required_image_ids)):
-        image = config.runtime_images.get(image_id)
-        if image is None:
-            issues.append(_issue(image_id, "unknown image", "unknown-image"))
-            continue
+        image = config.runtime_images[image_id]
         where = f"runtime_images.{image_id}.ref"
         binding = options.image_bindings.get(image_id)
         ref = image.ref if binding is None else binding
@@ -196,10 +181,7 @@ def _resolve_plan_images(
                     )
                 )
                 continue
-            spec = config.image_specs.get(image_id)
-            if spec is None:
-                issues.append(_issue(where, "no image build specification", "image-resolution"))
-                continue
+            spec = config.image_specs[image_id]
             try:
                 ref = resolve_image(spec).ref
             except RegistryError as exc:
@@ -225,13 +207,6 @@ def _claim_job_id(base: str, seen: set[str], suffix: str) -> str:
     return candidate
 
 
-def _integration_timeout(
-    config: CiConfig,
-    device: str,
-) -> int | None:
-    return config.tests.integration.timeout_minutes.get(device)
-
-
 def _job_plan(
     config: CiConfig,
     job_ids: set[str],
@@ -242,7 +217,7 @@ def _job_plan(
     image: RuntimeImage,
     ranks: int,
     venv_name: str,
-    task_defs: tuple[tuple[str, PytestSpec | IntegrationSpec], ...],
+    task: PytestSpec | IntegrationSpec,
     timeout: int | None,
 ) -> _JobPlan | None:
     target = image.target
@@ -282,7 +257,7 @@ def _job_plan(
         runner_label=runner_label,
         image=image,
         venv_name=venv_name,
-        tasks=tuple(TestTask(f"{job_id}/{task_id}", spec) for task_id, spec in task_defs),
+        task=TestTask(f"{job_id}/run", task),
     )
 
 
@@ -302,7 +277,7 @@ def _materialize_job(
         image,
         VenvSpec(plan.venv_name, tuple(venv.requirements), tuple(venv.overrides)),
     )
-    return Job(plan.id, plan.kind, plan.timeout_minutes, runtime, plan.tasks)
+    return Job(plan.id, plan.kind, plan.timeout_minutes, runtime, (plan.task,))
 
 
 def _pytest_job_plans(
@@ -323,12 +298,7 @@ def _pytest_job_plans(
                 image=selection.image,
                 ranks=definition.ranks,
                 venv_name=definition.venv,
-                task_defs=(
-                    (
-                        "run",
-                        PytestSpec(tuple(definition.paths)),
-                    ),
-                ),
+                task=PytestSpec(tuple(definition.paths)),
                 timeout=config.tests.pytest.timeout_minutes,
             )
             if plan is not None:
@@ -343,14 +313,9 @@ def _integration_job_plans(
     issues: list[Diagnostic] = []
     job_ids: set[str] = set()
     plans: list[_JobPlan] = []
-    seen: set[tuple[str, str, str]] = set()
     for selection in selections:
         image = selection.image
         for case in selection.integration:
-            dedupe = (case.suite, case.case_id, image.image_id)
-            if dedupe in seen:
-                continue
-            seen.add(dedupe)
             plan = _job_plan(
                 config,
                 job_ids,
@@ -364,18 +329,13 @@ def _integration_job_plans(
                     case.model_type,
                     case.framework,
                 ),
-                task_defs=(
-                    (
-                        "run",
-                        IntegrationSpec(
-                            case.suite,
-                            case.case_id,
-                            case.framework,
-                            "tests/integration_tests/scripts/run_tests.py",
-                        ),
-                    ),
+                task=IntegrationSpec(
+                    case.suite,
+                    case.case_id,
+                    case.framework,
+                    "tests/integration_tests/scripts/run_tests.py",
                 ),
-                timeout=_integration_timeout(config, case.device),
+                timeout=config.tests.integration.timeout_minutes.get(case.device),
             )
             if plan is not None:
                 plans.append(plan)
