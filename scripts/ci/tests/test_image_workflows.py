@@ -193,17 +193,33 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     }
 
 
-def test_image_promote_is_a_lightweight_manual_workflow(repo_root: Path) -> None:
+def test_image_promote_supports_manual_and_main_merges(repo_root: Path) -> None:
     document = _workflow(repo_root, "ci-image-promote.yml")
     triggers = _triggers(document)
     trigger = triggers["workflow_dispatch"]
+    job = document["jobs"]["promote"]
     runs = _run_text(document)
+    steps = job["steps"]
+    checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")
+    select = next(step for step in steps if step.get("name") == "Select merged images")
+    manual = next(step for step in steps if step.get("name") == "Promote tested image")
+    merged = next(step for step in steps if step.get("name") == "Promote merged images")
 
     assert set(trigger["inputs"]) == {"image_id", "digest"}
     assert set(triggers["workflow_call"]["inputs"]) == {"image_id", "digest"}
+    assert triggers["push"]["branches"] == ["main"]
+    assert triggers["push"]["paths"] == ["docker/**/Dockerfile*"]
+    assert checkout["with"]["fetch-depth"] == 0
+    assert "git diff --name-only --no-renames" in select["run"]
+    assert "python3 -m ci image plan" in select["run"]
+    assert manual["if"] == "github.event_name != 'push'"
+    assert "--digest" in manual["run"]
+    assert merged["if"] == "github.event_name == 'push'"
+    assert "--dry-run" in merged["run"]
+    assert '--digest "${digests[$index]}"' in merged["run"]
     assert "python3 -m ci image promote" in runs
     assert "python3 -m ci image build" not in runs
-    assert document["jobs"]["promote"]["timeout-minutes"] == 15
+    assert job["timeout-minutes"] == 15
 
 
 def test_test_pipeline_uses_only_the_unified_cli(repo_root: Path) -> None:

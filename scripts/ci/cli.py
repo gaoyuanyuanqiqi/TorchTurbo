@@ -63,7 +63,8 @@ def _parser() -> argparse.ArgumentParser:
 
     image_promote = image_commands.add_parser("promote", help="Promote a tested image.")
     image_promote.add_argument("--image", required=True)
-    image_promote.add_argument("--digest", required=True)
+    image_promote.add_argument("--digest", default="")
+    image_promote.add_argument("--dry-run", action="store_true")
     _common(image_promote)
     return parser
 
@@ -223,12 +224,16 @@ def _run_image_build(args: argparse.Namespace) -> int:
 
 def _run_image_promote(args: argparse.Namespace) -> int:
     from .execution.producer.config import load_config
-    from .image.build_image import promote_image
+    from .image.build_image import promote_image, resolve_image
 
     spec = load_config(repository_root()).image_specs.get(args.image)
     if spec is None:
         raise ValueError(f"unknown image ID: {args.image!r}")
-    result = promote_image(spec, args.digest)
+    digest = args.digest or resolve_image(spec).digest
+    if args.dry_run:
+        print(digest)
+        return 0
+    result = promote_image(spec, digest)
     write_json_output(args.output, result.to_dict())
     append_github_output(
         {

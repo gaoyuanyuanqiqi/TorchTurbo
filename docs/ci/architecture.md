@@ -532,7 +532,7 @@ repository@sha256:<64 lowercase hex>
 | `ci-test-pipeline.yml` | workflow_call | Plan、CPU/accelerator、Gate |
 | `ci-image-pr.yml` | Dockerfile PR | 镜像选择、可选 CPU precheck、候选镜像流水线、`image-gate` |
 | `ci-image-pipeline.yml` | workflow_call、manual | 单镜像 build/reuse；manual 按 Dockerfile 构建/复用，按需测试并 promote |
-| `ci-image-promote.yml` | workflow_call、manual | 将已验证 digest 提升到稳定 alias |
+| `ci-image-promote.yml` | workflow_call、manual、push main | 将已验证 digest 或合入镜像的已有 content tag 提升到稳定 alias |
 | `ci-nightly.yml` | manual | nightly profile 全量测试 |
 
 Nightly 自动 schedule 当前未启用。

@@ -101,6 +101,82 @@ def test_image_build_resolves_dockerfile_selector(
     assert "unknown Dockerfile" in capsys.readouterr().err
 
 
+def test_image_promote_resolves_content_tag_and_supports_dry_run(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    from ci.contracts.image_contract import ImageBuildResult, ResolvedImage
+    from ci.image import build_image
+
+    digest = "sha256:" + "a" * 64
+    image = ResolvedImage(
+        "npu-a3-cann90",
+        "npu-a3",
+        "container",
+        f"registry.example/team/image@{digest}",
+    )
+    result = ImageBuildResult(
+        image,
+        "sha256:" + "b" * 64,
+        built=False,
+        alias="cann9.0.0-a3-base",
+    )
+    promoted = []
+
+    monkeypatch.setattr(cli, "repository_root", lambda: Path(__file__).parents[3])
+    monkeypatch.setattr(build_image, "resolve_image", lambda spec: image)
+    monkeypatch.setattr(
+        build_image,
+        "promote_image",
+        lambda spec, digest: promoted.append((spec.image_id, digest)) or result,
+    )
+
+    assert (
+        cli.main(
+            [
+                "image",
+                "promote",
+                "--image",
+                "npu-a3-cann90",
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    assert capsys.readouterr().out.strip() == digest
+    assert promoted == []
+
+    assert cli.main(["image", "promote", "--image", "npu-a3-cann90"]) == 0
+    assert promoted == [("npu-a3-cann90", digest)]
+
+
+def test_image_promote_fails_when_content_tag_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    from ci.image import build_image
+
+    def fail(spec):
+        raise build_image.RegistryError("content image is missing")
+
+    monkeypatch.setattr(cli, "repository_root", lambda: Path(__file__).parents[3])
+    monkeypatch.setattr(build_image, "resolve_image", fail)
+
+    assert (
+        cli.main(
+            [
+                "image",
+                "promote",
+                "--image",
+                "npu-a3-cann90",
+                "--dry-run",
+            ]
+        )
+        == 2
+    )
+    assert "content image is missing" in capsys.readouterr().err
+
+
 def test_plan_cli_reports_internal_errors(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
