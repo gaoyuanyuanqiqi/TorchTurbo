@@ -219,6 +219,7 @@ def test_registry_promote_uses_imagetools(monkeypatch: pytest.MonkeyPatch) -> No
 
     assert calls == [[
         "docker", "buildx", "imagetools", "create",
+        "--prefer-index=false",
         "--tag", "registry.example/team/image:stable",
         f"registry.example/team/image@{DIGEST}",
     ]]

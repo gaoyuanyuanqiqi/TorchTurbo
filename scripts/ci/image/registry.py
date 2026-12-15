@@ -99,6 +99,7 @@ class Registry:
             raise RegistryError(f"invalid sha256 digest: {digest!r}")
         command = [
             "docker", "buildx", "imagetools", "create",
+            "--prefer-index=false",
             "--tag", f"{self.repository}:{alias}",
             f"{self.repository}@{digest}",
         ]
