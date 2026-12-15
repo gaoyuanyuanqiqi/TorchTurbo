@@ -21,8 +21,8 @@ from ...contracts.planner_contract import (
 from ...image.build_image import resolve_image
 from ...image.image_config import RuntimeImage
 from ...image.registry import RegistryError
-from .config import FRAMEWORK_VENVS, CiConfig, OverrideConfig
-from .facts import CiFacts, IntegrationFact, PytestFact
+from .config import FRAMEWORK_VENVS, CiConfig, OverrideConfig, PytestJobConfig
+from .facts import CiFacts, IntegrationFact
 
 _DIGEST_REF = re.compile(r"[^@]+@sha256:[0-9a-f]{64}\Z")
 
@@ -49,19 +49,17 @@ class PlanOptions:
 
 
 @dataclass(frozen=True)
+class _PytestSelection:
+    directory: str
+    definition: PytestJobConfig
+
+
+@dataclass(frozen=True)
 class _Selection:
     image: RuntimeImage
     device: str
-    pytest: tuple[PytestFact, ...]
+    pytest: tuple[_PytestSelection, ...]
     integration: tuple[IntegrationFact, ...]
-
-
-@dataclass
-class _PytestGroup:
-    image: RuntimeImage
-    venv_name: str
-    entries: dict[str, PytestFact] = field(default_factory=dict)
-    max_ranks: int = 1
 
 
 @dataclass(frozen=True)
@@ -129,22 +127,26 @@ def _select_profile(
         pytest_dirs = tuple(entry.pytest_dirs or ())
         integration_cases = tuple(entry.integration_cases or ())
         device = config.platforms[image.target].device
-        pytest_facts = tuple(
-            fact
-            for fact in facts.pytest
-            if ("all" in pytest_dirs or fact.directory in pytest_dirs)
-            and (device == "npu" or device in fact.ranks_by_device)
-        )
-        seen_directories = {_task_group_directory(fact) for fact in pytest_facts}
-        issues.extend(
-            _issue(
-                f"{where}.pytest_dirs",
-                f"pytest directory {directory!r} has no tests for {image.target}",
-                "empty-pytest-directory",
+        pytest_selections: list[_PytestSelection] = []
+        entries = (
+            sorted(config.tests.pytest.dirs.items())
+            if "all" in pytest_dirs
+            else (
+                (directory, config.tests.pytest.dirs.get(directory))
+                for directory in pytest_dirs
             )
-            for directory in pytest_dirs
-            if directory != "all" and directory not in seen_directories
         )
+        for directory, jobs in entries:
+            if jobs is None:
+                issues.append(_issue(
+                    f"{where}.pytest_dirs",
+                    f"unknown pytest directory {directory!r}",
+                    "unknown-pytest-directory",
+                ))
+                continue
+            pytest_selections.extend(
+                _PytestSelection(directory, job) for job in jobs
+            )
         selected_cases = tuple(
             case
             for case in facts.integration
@@ -172,8 +174,13 @@ def _select_profile(
             for case_id in integration_cases
             if case_id != "all" and case_id not in known_cases
         )
-        selection = _Selection(image, device, pytest_facts, integration_facts)
-        if pytest_facts or integration_facts:
+        selection = _Selection(
+            image,
+            device,
+            tuple(pytest_selections),
+            integration_facts,
+        )
+        if pytest_selections or integration_facts:
             selections.append(selection)
     unknown = sorted(targets - matched_targets)
     if unknown:
@@ -239,16 +246,6 @@ def _resolve_plan_images(
             ref,
         )
     return (images, ()) if not issues else ({}, tuple(issues))
-
-
-def _marker(device: str) -> str:
-    if device == "cpu":
-        return "cpu or (not npu and not multi_npu and not gpu and not multi_gpu)"
-    return f"{device} or multi_{device}"
-
-
-def _task_group_directory(fact: PytestFact) -> str:
-    return fact.directory or "unit_tests"
 
 
 def _claim_job_id(base: str, seen: set[str], suffix: str) -> str:
@@ -359,55 +356,38 @@ def _pytest_job_plans(
 ) -> tuple[tuple[_JobPlan, ...], tuple[Diagnostic, ...]]:
     issues: list[Diagnostic] = []
     job_ids: set[str] = set()
-    groups: dict[tuple[str, str], _PytestGroup] = {}
-    for selection in selections:
-        image = selection.image
-        for fact in selection.pytest:
-            venv_name = _resolve_venv_name(
-                config,
-                config.tests.pytest.overrides.get(fact.path),
-                fact.model_type,
-                fact.framework,
-            )
-            key = (image.image_id, venv_name)
-            group = groups.setdefault(key, _PytestGroup(image, venv_name))
-            group.entries.setdefault(fact.path, fact)
-            group.max_ranks = max(
-                group.max_ranks,
-                fact.ranks_by_device.get(selection.device, 1),
-            )
     plans: list[_JobPlan] = []
-    for _, group in sorted(groups.items()):
-        device = config.platforms[group.image.target].device
-        by_directory: dict[str, list[PytestFact]] = {}
-        for fact in group.entries.values():
-            by_directory.setdefault(_task_group_directory(fact), []).append(fact)
-        device_marker = "" if device == "npu" else _marker(device)
-        task_defs = tuple(
-            (
-                f"{slugify(directory)}-{slugify(device)}",
-                PytestSpec(
-                    directory,
-                    tuple(sorted(fact.path for fact in facts)),
-                    device_marker,
+    for selection in selections:
+        for selected in selection.pytest:
+            definition = selected.definition
+            plan = _job_plan(
+                config,
+                job_ids,
+                issues,
+                base=definition.id,
+                kind="pytest",
+                image=selection.image,
+                ranks=definition.ranks,
+                venv_name=definition.venv,
+                task_defs=(
+                    (
+                        "run",
+                        PytestSpec(
+                            selected.directory,
+                            tuple(definition.paths),
+                            "",
+                        ),
+                    ),
+                ),
+                timeout=_timeout(
+                    config,
+                    "pytest",
+                    selection.device,
+                    definition.paths,
                 ),
             )
-            for directory, facts in sorted(by_directory.items())
-        )
-        plan = _job_plan(
-            config,
-            job_ids,
-            issues,
-            base=f"pytest-{device}-{group.image.image_id}-{group.venv_name}",
-            kind="pytest",
-            image=group.image,
-            ranks=group.max_ranks,
-            venv_name=group.venv_name,
-            task_defs=task_defs,
-            timeout=_timeout(config, "pytest", device, group.entries),
-        )
-        if plan is not None:
-            plans.append(plan)
+            if plan is not None:
+                plans.append(plan)
     return tuple(plans), tuple(issues)
 
 

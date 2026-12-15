@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import subprocess
-import sys
 from collections import Counter
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -25,10 +22,8 @@ from ci.execution.producer.matrix import matrix_outputs
 from ci.execution.producer.planner import (
     PlanError,
     PlanOptions,
-    _marker,
     _resolve_venv_name,
     _select_profile,
-    _task_group_directory,
     build_plan,
 )
 from ci.image.registry import RegistryError
@@ -44,54 +39,6 @@ def _build_plan(config, facts, ci_type="pull_request", **options):
     )
 
 
-def test_cpu_marker_selects_unmarked_tests(tmp_path: Path) -> None:
-    assert _marker("cpu") == (
-        "cpu or (not npu and not multi_npu and not gpu and not multi_gpu)"
-    )
-    assert _marker("npu") == "npu or multi_npu"
-    probe = tmp_path / "test_marker_probe.py"
-    probe.write_text(
-        "import pytest\n\n"
-        "def test_unmarked():\n    pass\n\n"
-        "@pytest.mark.cpu\n"
-        "def test_cpu():\n    pass\n\n"
-        "@pytest.mark.npu\n"
-        "def test_npu():\n    pass\n\n"
-        "@pytest.mark.multi_npu\n"
-        "def test_multi_npu():\n    pass\n",
-        encoding="utf-8",
-    )
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-q",
-            "-p",
-            "no:cacheprovider",
-            "-m",
-            _marker("cpu"),
-            str(probe),
-        ],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-    )
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "2 passed, 2 deselected" in result.stdout
-
-
-def test_task_group_uses_fact_directory(facts: CiFacts) -> None:
-    by_path = {fact.path: fact for fact in facts.pytest}
-    assert _task_group_directory(
-        by_path["tests/unit_tests/engine/test_core.py"]
-    ) == "engine"
-    assert _task_group_directory(
-        by_path["tests/unit_tests/models/qwen3_5/test_mtp.py"]
-    ) == "models"
-
-
 def test_pull_request_profile(
     config: CiConfig,
     facts: CiFacts,
@@ -105,9 +52,9 @@ def test_pull_request_profile(
         "integration-base-suite-bailing-v3-sft-16npu",
         "integration-base-suite-qwen3-5-moe-sft-2cpu",
         "integration-base-suite-qwen3-5-moe-sft-2npu",
-        "pytest-npu-npu-a3-cann90-default",
-        "pytest-npu-npu-a3-cann90-llamafactory-v0",
-        "pytest-npu-npu-a3-cann90-msswift",
+        "pytest-adapters-llamafactory-v0",
+        "pytest-adapters-msswift",
+        "pytest-engine",
     ]
     bailing = next(
         job for job in pr_plan.jobs
@@ -133,24 +80,77 @@ def test_pull_request_profile(
             )
 
 
-def test_pytest_jobs_aggregate_by_device_target_image_and_venv(
+def test_pytest_jobs_expand_static_definitions(
     pr_plan: ExecutionPlan,
 ) -> None:
-    jobs = [job for job in pr_plan.jobs if job.kind == "pytest"]
-    keys = {
-        (
-            job.runtime.device,
-            job.runtime.target,
-            job.runtime.image.image_id,
-            job.runtime.venv.name,
-        )
-        for job in jobs
+    jobs = {
+        job.id: job
+        for job in pr_plan.jobs
+        if job.kind == "pytest"
     }
-    assert len(keys) == len(jobs)
-    npu_default = next(
-        job for job in jobs if job.id == "pytest-npu-npu-a3-cann90-default"
-    )
-    assert "engine" in {task.spec.directory for task in npu_default.tasks}
+    assert [
+        (
+            job.id,
+            job.runtime.venv.name,
+            job.runtime.ranks,
+            job.tasks[0].spec.directory,
+            job.tasks[0].spec.test_files,
+        )
+        for job in sorted(jobs.values(), key=lambda item: item.id)
+    ] == [
+        (
+            "pytest-adapters-llamafactory-v0",
+            "llamafactory_v0",
+            1,
+            "adapters",
+            ("tests/unit_tests/adapters/llamafactory_v0",),
+        ),
+        (
+            "pytest-adapters-msswift",
+            "msswift",
+            1,
+            "adapters",
+            ("tests/unit_tests/adapters/msswift",),
+        ),
+        (
+            "pytest-engine",
+            "default",
+            2,
+            "engine",
+            ("tests/unit_tests/engine",),
+        ),
+    ]
+
+
+def test_profile_pytest_dirs_select_static_jobs(
+    config: CiConfig,
+    facts: CiFacts,
+) -> None:
+    profile = config.profiles["pull_request"]
+    for pytest_dirs, expected in (
+        (["engine"], ["pytest-engine"]),
+        (
+            ["adapters"],
+            [
+                "pytest-adapters-llamafactory-v0",
+                "pytest-adapters-msswift",
+            ],
+        ),
+    ):
+        candidate = replace(
+            config,
+            profiles={
+                **config.profiles,
+                "pull_request": [
+                    profile[0],
+                    replace(profile[1], pytest_dirs=pytest_dirs),
+                ],
+            },
+        )
+        plan = _build_plan(candidate, facts)
+        assert [
+            job.id for job in plan.jobs if job.kind == "pytest"
+        ] == expected
 
 
 def test_pytest_timeout_override(
