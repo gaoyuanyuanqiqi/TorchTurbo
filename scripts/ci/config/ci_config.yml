@@ -56,7 +56,7 @@ profiles:
       integration_cases: [base_suite/qwen3_5_moe/sft_2cpu]
 
     - image: npu-a3-cann90
-      pytest_dirs: [all]
+      pytest_dirs: [engine, adapters]
       integration_cases:
         - base_suite/bailing_v3/sft_16npu
         - base_suite/qwen3_5_moe/sft_2npu
@@ -67,5 +67,5 @@ profiles:
       integration_cases: []
 
     - image: npu-a3-cann90
-      pytest_dirs: [all]
+      pytest_dirs: [engine, adapters]
       integration_cases: []

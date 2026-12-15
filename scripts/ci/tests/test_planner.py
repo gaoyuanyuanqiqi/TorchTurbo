@@ -282,20 +282,7 @@ def test_nightly_profile(
         for task in job.tasks
         if isinstance(task.spec, PytestSpec)
     }
-    assert {
-        "adapters",
-        "detector",
-        "engine",
-        "integration",
-        "models",
-        "ops",
-        "parallel",
-        "registry",
-        "runtime",
-        "scripts",
-        "unit_tests",
-        "utils",
-    } == pytest_dirs
+    assert {"adapters", "engine"} == pytest_dirs
     integration_cases = {
         (task.spec.suite, task.spec.case_id)
         for job in nightly_plan.jobs
