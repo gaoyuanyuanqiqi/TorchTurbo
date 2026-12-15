@@ -98,17 +98,16 @@ def test_pull_request_profile(
     pr_plan: ExecutionPlan,
 ) -> None:
     assert Counter(job.kind for job in pr_plan.jobs) == {
-        "pytest": 4,
+        "pytest": 3,
         "integration": 3,
     }
     assert [job.id for job in pr_plan.jobs] == [
         "integration-base-suite-bailing-v3-sft-16npu",
         "integration-base-suite-qwen3-5-moe-sft-2cpu",
         "integration-base-suite-qwen3-5-moe-sft-2npu",
-        "pytest-cpu-cpu-default-default",
-        "pytest-cpu-cpu-default-llamafactory-v0",
-        "pytest-cpu-cpu-default-msswift",
         "pytest-npu-npu-a3-cann90-default",
+        "pytest-npu-npu-a3-cann90-llamafactory-v0",
+        "pytest-npu-npu-a3-cann90-msswift",
     ]
     bailing = next(
         job for job in pr_plan.jobs
@@ -119,6 +118,13 @@ def test_pull_request_profile(
     for job in pr_plan.jobs:
         if job.runtime.image.kind == "container":
             assert "@sha256:" in job.runtime.image.ref
+        if job.kind == "pytest":
+            assert job.runtime.device == "npu"
+            assert job.runtime.image.image_id == "npu-a3-cann90"
+            assert all(
+                isinstance(task.spec, PytestSpec) and task.spec.device_marker == ""
+                for task in job.tasks
+            )
         if job.runtime.device == "cpu":
             assert job.runtime.runner_label == "ubuntu-22.04-arm"
         else:
@@ -141,10 +147,10 @@ def test_pytest_jobs_aggregate_by_device_target_image_and_venv(
         for job in jobs
     }
     assert len(keys) == len(jobs)
-    cpu_default = next(
-        job for job in jobs if job.id == "pytest-cpu-cpu-default-default"
+    npu_default = next(
+        job for job in jobs if job.id == "pytest-npu-npu-a3-cann90-default"
     )
-    assert {task.spec.directory for task in cpu_default.tasks} == {"engine"}
+    assert "engine" in {task.spec.directory for task in npu_default.tasks}
 
 
 def test_pytest_timeout_override(
@@ -267,7 +273,7 @@ def test_nightly_profile(
     nightly_plan: ExecutionPlan,
 ) -> None:
     assert Counter(job.kind for job in nightly_plan.jobs) == {
-        "pytest": 4,
+        "pytest": 3,
         "integration": 3,
     }
     pytest_dirs = {

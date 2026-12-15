@@ -63,20 +63,21 @@ def test_tests_only_declare_timeouts_and_exceptions(config: CiConfig) -> None:
 def test_profiles_select_directories_and_cases(config: CiConfig) -> None:
     pr = config.profiles["pull_request"]
     assert pr[0].image == "cpu-default"
-    assert pr[0].pytest_dirs == ["engine", "adapters"]
+    assert pr[0].pytest_dirs == []
     assert pr[0].integration_cases == [
         "base_suite/qwen3_5_moe/sft_2cpu"
     ]
     assert pr[1].image == "npu-a3-cann90"
-    assert pr[1].pytest_dirs == ["engine"]
+    assert pr[1].pytest_dirs == ["all"]
     assert pr[1].integration_cases == [
         "base_suite/bailing_v3/sft_16npu",
         "base_suite/qwen3_5_moe/sft_2npu"
     ]
+    nightly = config.profiles["nightly"]
+    assert nightly[0].pytest_dirs == []
+    assert nightly[1].pytest_dirs == ["all"]
     assert all(
-        selection.pytest_dirs == ["all"]
-        and selection.integration_cases == ["all"]
-        for selection in config.profiles["nightly"]
+        selection.integration_cases == ["all"] for selection in nightly
     )
 
 

@@ -133,7 +133,7 @@ def _select_profile(
             fact
             for fact in facts.pytest
             if ("all" in pytest_dirs or fact.directory in pytest_dirs)
-            and device in fact.ranks_by_device
+            and (device == "npu" or device in fact.ranks_by_device)
         )
         seen_directories = {_task_group_directory(fact) for fact in pytest_facts}
         issues.extend(
@@ -374,7 +374,7 @@ def _pytest_job_plans(
             group.entries.setdefault(fact.path, fact)
             group.max_ranks = max(
                 group.max_ranks,
-                fact.ranks_by_device[selection.device],
+                fact.ranks_by_device.get(selection.device, 1),
             )
     plans: list[_JobPlan] = []
     for _, group in sorted(groups.items()):
@@ -382,13 +382,14 @@ def _pytest_job_plans(
         by_directory: dict[str, list[PytestFact]] = {}
         for fact in group.entries.values():
             by_directory.setdefault(_task_group_directory(fact), []).append(fact)
+        device_marker = "" if device == "npu" else _marker(device)
         task_defs = tuple(
             (
                 f"{slugify(directory)}-{slugify(device)}",
                 PytestSpec(
                     directory,
                     tuple(sorted(fact.path for fact in facts)),
-                    _marker(device),
+                    device_marker,
                 ),
             )
             for directory, facts in sorted(by_directory.items())

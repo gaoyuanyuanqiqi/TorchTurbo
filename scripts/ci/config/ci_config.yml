@@ -52,18 +52,18 @@ tests:
 profiles:
   pull_request:
     - image: cpu-default
-      pytest_dirs: [engine, adapters]
+      pytest_dirs: []
       integration_cases: [base_suite/qwen3_5_moe/sft_2cpu]
 
     - image: npu-a3-cann90
-      pytest_dirs: [engine]
+      pytest_dirs: [all]
       integration_cases:
         - base_suite/bailing_v3/sft_16npu
         - base_suite/qwen3_5_moe/sft_2npu
 
   nightly:
     - image: cpu-default
-      pytest_dirs: [all]
+      pytest_dirs: []
       integration_cases: [all]
 
     - image: npu-a3-cann90
