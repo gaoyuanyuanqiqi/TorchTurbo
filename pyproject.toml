@@ -23,3 +23,16 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/torchturbo"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit_tests"]
+pythonpath = ["src"]
+addopts = "--strict-markers"
+markers = [
+    "cpu: runs in the CPU lane",
+    "npu: requires Ascend NPU; one process",
+    "multi_npu: requires at least two Ascend NPUs",
+    "gpu: requires CUDA GPU; one process",
+    "multi_gpu: requires at least two CUDA GPUs",
+    "integration: requires a real framework, checkpoint, dataset, or network",
+]

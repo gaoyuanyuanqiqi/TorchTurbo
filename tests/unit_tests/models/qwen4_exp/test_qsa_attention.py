@@ -318,6 +318,7 @@ def test_qsa_checkpoint_preserves_dropout_rng(monkeypatch, flash_calls) -> None:
         torch.testing.assert_close(actual, reference)
 
 
+@pytest.mark.npu
 @pytest.mark.parametrize("device_type", ["cuda", "npu"])
 def test_qsa_device_kernel_matches_dense_reference(monkeypatch, device_type) -> None:
     if device_type == "cuda":

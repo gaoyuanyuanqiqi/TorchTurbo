@@ -46,6 +46,7 @@ def test_missing_boundaries_do_not_build_metadata():
     assert get_packed_params(None, 6, device=torch.device("cpu")) is None
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required")
 def test_cpu_boundaries_share_metadata_on_the_target_device_and_track_mutation():
     cu = torch.tensor([0, 2, 5], dtype=torch.int32)

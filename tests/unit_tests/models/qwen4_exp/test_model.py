@@ -314,6 +314,7 @@ def test_text_rms_norm_chunking_preserves_values_and_gradients() -> None:
     torch.testing.assert_close(chunked.weight.grad, reference.weight.grad)
 
 
+@pytest.mark.npu
 def test_text_rms_norm_chunking_preserves_npu_bf16_gradients() -> None:
     pytest.importorskip("torch_npu")
     if not hasattr(torch, "npu") or not torch.npu.is_available():
@@ -739,6 +740,7 @@ def test_qsa_indexer_keeps_upstream_forward() -> None:
     assert indexer.forward.__func__ is Qwen4ExpTextQSAIndexer.forward
 
 
+@pytest.mark.npu
 def test_npu_qsa_selection_matches_cpu() -> None:
     pytest.importorskip("torch_npu")
     if not hasattr(torch, "npu") or not torch.npu.is_available():
@@ -893,6 +895,7 @@ def test_packed_qsa_ple_matches_independent_sequences(monkeypatch) -> None:
         )
 
 
+@pytest.mark.npu
 def test_npu_packed_model_matches_independent_sequences(monkeypatch) -> None:
     pytest.importorskip("torch_npu")
     if not hasattr(torch, "npu") or not torch.npu.is_available():

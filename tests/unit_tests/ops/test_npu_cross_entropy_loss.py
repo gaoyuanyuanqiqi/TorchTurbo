@@ -79,6 +79,7 @@ def test_npu_cross_entropy_matches_float32_loss_and_gradients(monkeypatch, dtype
     assert torch.count_nonzero(actual_grad[labels == -100]) == 0
 
 
+@pytest.mark.npu
 @pytest.mark.skipif(
     os.environ.get("TORCH_TURBO_TEST_NPU_CROSS_ENTROPY") != "1",
     reason="opt-in native NPU cross-entropy forward/backward",

@@ -69,6 +69,7 @@ def test_kda_metadata_preserves_empty_sequence_numbering():
     _prepare_kda_metadata.cache_clear()
 
 
+@pytest.mark.npu
 def test_causal_conv_consumes_prevalidated_offsets_without_host_conversion():
     gdn = _gdn_module()
     packed = build_packed_params(torch.tensor([0, 3], dtype=torch.int32))
@@ -81,6 +82,7 @@ def test_causal_conv_consumes_prevalidated_offsets_without_host_conversion():
     assert offsets is packed.cu_seqlens_list
 
 
+@pytest.mark.npu
 def test_gdr_consumes_packed_params_directly(monkeypatch):
     gdn = _gdn_module()
     calls = []
@@ -109,6 +111,7 @@ def test_gdr_consumes_packed_params_directly(monkeypatch):
     assert args[11] is packed.chunk_indices_list
 
 
+@pytest.mark.npu
 def test_gdr_backward_intermediate_saving_is_opt_in(monkeypatch):
     gdn = _gdn_module()
     calls = []

@@ -98,6 +98,7 @@ def test_varlen_chunks_preserve_selection_and_independent_gradients(
         assert len(calls) >= 3
 
 
+@pytest.mark.npu
 @pytest.mark.skipif(
     os.getenv("TORCH_TURBO_TEST_QSA_VARLEN_NPU") != "1", reason="opt-in native NPU"
 )

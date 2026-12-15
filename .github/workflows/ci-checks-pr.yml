@@ -1,0 +1,119 @@
+# Combined PR checks. The trigger set is the union of the original title and
+# code workflows. Job conditions keep each check on its original trigger:
+# - check-title: pull_request only
+# - ruff: pull_request except edited, push to main, and workflow_dispatch
+
+name: CI Checks PR
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  RUFF_VERSION: "0.17.3"
+
+jobs:
+  check-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Title Format
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = context.payload.pull_request.title;
+            const allowedTypes = [
+              'fix', 'feat', 'docs', 'style', 'refactor', 'enhance',
+              'test', 'build', 'ci', 'chore', 'revert'
+            ];
+            const regex = new RegExp(
+              `^(${allowedTypes.join('|')})(\\([^)]+\\))?:\\s+.+`
+            );
+
+            console.log(`Checking PR Title: "${title}"`);
+
+            if (!regex.test(title)) {
+              core.setFailed(
+                `PR Title format error.\n\n` +
+                `Your title: "${title}"\n\n` +
+                `Expected format: "{type}: {description}"\n` +
+                `Allowed types: ${allowedTypes.join(', ')}\n` +
+                `Examples: "feat: add HSDP support", ` +
+                `"fix: correct xxx OP precision"\n\n` +
+                `See the guide: ` +
+                `https://github.com/inclusionAI/TorchTurbo/blob/main/CONTRIBUTING.md`
+              );
+              return;
+            }
+
+            console.log("PR Title format is valid.");
+
+  ruff:
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ruff
+        run: pip install ruff==${{ env.RUFF_VERSION }}
+
+      - name: Collect changed Python files
+        id: changed
+        run: |
+          set -eu
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range=("${{ github.event.pull_request.base.sha }}" "${{ github.sha }}")
+          elif [ "${{ github.event_name }}" = "push" ] && \
+               [ -n "${{ github.event.before }}" ] && \
+               git cat-file -e "${{ github.event.before }}" 2>/dev/null; then
+            range=("${{ github.event.before }}" "${{ github.sha }}")
+          else
+            range=(HEAD~1 HEAD)
+          fi
+          git diff --name-only --diff-filter=ACM \
+            "${range[@]}" -- '*.py' > changed.txt
+          if [ -s changed.txt ]; then
+            {
+              echo "files<<EOF"
+              cat changed.txt
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "files=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run ruff lint and format check
+        run: |
+          set -eu
+          FILES="${{ steps.changed.outputs.files }}"
+          if [ -z "$FILES" ]; then
+            echo "No Python files changed - skipping lint check."
+            exit 0
+          fi
+          echo "Linting changed files:"
+          # shellcheck disable=SC2001
+          echo "$FILES" | sed 's/^/  - /'
+          failed=0
+          echo "$FILES" | xargs ruff check || failed=1
+          echo "$FILES" | xargs ruff format --check || failed=1
+          if [ "$failed" -eq 1 ]; then
+            echo ""
+            echo "=========================================="
+            echo "  Fix: ruff check --fix <files> && ruff format <files>"
+            echo "  Ruff version: ${{ env.RUFF_VERSION }}"
+            echo "=========================================="
+            exit 1
+          fi
