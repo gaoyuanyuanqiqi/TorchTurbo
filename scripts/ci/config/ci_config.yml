@@ -5,7 +5,7 @@ platforms:
       capacities: [8]
       label: ubuntu-22.04-arm
     images:
-      default:
+      cpu-default:
         kind: host
 
   npu-a3:
@@ -14,7 +14,7 @@ platforms:
       capacities: [2, 4, 6, 8, 16]
       label_prefix: linux-aarch64-a3-800i
     images:
-      cann90:
+      npu-a3-cann90:
         kind: container
         build:
           dockerfile: docker/npu/Dockerfile_aarch64

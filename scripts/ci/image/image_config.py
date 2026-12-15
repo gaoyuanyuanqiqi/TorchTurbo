@@ -26,6 +26,14 @@ class RuntimeImage:
 
 
 @dataclass(frozen=True)
+class ImageConfig:
+    kind: str
+    ref: str = ""
+    build: dict[str, Any] | None = None
+    publish: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
 class ImageSpec:
     image_id: str
     target: str
@@ -80,12 +88,13 @@ def build_image_spec(
     image_id: str,
     target: str,
     where: str,
-    build: Any,
-    publish: Any,
+    image: ImageConfig,
 ) -> ImageSpec:
-    build = _mapping(build, f"{where}.build")
-    publish = _mapping(publish, f"{where}.publish")
-    repository, alias = split_reference(_text(publish.get("ref"), f"{where}.publish.ref"))
+    build = _mapping(image.build, f"{where}.build")
+    publish = _mapping(image.publish, f"{where}.publish")
+    repository, alias = split_reference(
+        _text(publish.get("ref"), f"{where}.publish.ref")
+    )
     dockerfile = normalize_repo_path(
         _text(build.get("dockerfile"), f"{where}.build.dockerfile")
     )
@@ -96,7 +105,9 @@ def build_image_spec(
     except OSError as exc:
         raise ImageError(f"cannot read dockerfile {dockerfile}: {exc}") from exc
     platform = _text(build.get("platform"), f"{where}.build.platform")
-    build_args = _mapping(build.get("ci_build_args") or {}, f"{where}.build.ci_build_args")
+    build_args = _mapping(
+        build.get("ci_build_args") or {}, f"{where}.build.ci_build_args"
+    )
     return ImageSpec(
         image_id=image_id,
         target=target,

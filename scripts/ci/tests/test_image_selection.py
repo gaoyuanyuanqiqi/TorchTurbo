@@ -18,7 +18,7 @@ def _write_two_image_repo(root: Path) -> Path:
                 "device": "npu",
                 "runner": {"capacities": [2], "label": "npu-a3"},
                 "images": {
-                    "cann90": {
+                    "npu-a3-cann90": {
                         "kind": "container",
                         "build": {
                             "dockerfile": "docker/npu/Dockerfile_aarch64",
@@ -34,7 +34,7 @@ def _write_two_image_repo(root: Path) -> Path:
                 "device": "npu",
                 "runner": {"capacities": [2], "label": "npu-a5"},
                 "images": {
-                    "cann90": {
+                    "npu-a5-cann90": {
                         "kind": "container",
                         "build": {
                             "dockerfile": "docker/npu-a5/Dockerfile_a5",
@@ -53,16 +53,20 @@ def _write_two_image_repo(root: Path) -> Path:
             "integration": {"timeout_minutes": {"npu": 60}},
         },
         "profiles": {
-            "pull_request": [{
-                "image": "npu-a3-cann90",
-                "pytest_dirs": [],
-                "integration_cases": [],
-            }],
-            "nightly": [{
-                "image": "npu-a3-cann90",
-                "pytest_dirs": [],
-                "integration_cases": [],
-            }],
+            "pull_request": [
+                {
+                    "image": "npu-a3-cann90",
+                    "pytest_dirs": [],
+                    "integration_cases": [],
+                }
+            ],
+            "nightly": [
+                {
+                    "image": "npu-a3-cann90",
+                    "pytest_dirs": [],
+                    "integration_cases": [],
+                }
+            ],
         },
     }
     config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
@@ -105,10 +109,13 @@ def test_non_dockerfile_changes_select_no_images(tmp_path: Path) -> None:
     specs = _specs(tmp_path)
     assert select_images(specs, changed_files=["docs/ci.md"]) == []
     assert select_images(specs, changed_files=["docker/npu/setup.sh"]) == []
-    assert select_images(
-        specs,
-        changed_files=["scripts/ci/config/ci_config.yml"],
-    ) == []
+    assert (
+        select_images(
+            specs,
+            changed_files=["scripts/ci/config/ci_config.yml"],
+        )
+        == []
+    )
 
 
 def test_multiple_changed_dockerfiles_produce_multiple_images(tmp_path: Path) -> None:
@@ -121,9 +128,7 @@ def test_multiple_changed_dockerfiles_produce_multiple_images(tmp_path: Path) ->
         ],
     )
 
-    assert [item.image_id for item in both] == [
-        "npu-a3-cann90", "npu-a5-cann90"
-    ]
+    assert [item.image_id for item in both] == ["npu-a3-cann90", "npu-a5-cann90"]
     assert {item.image_id: item.target for item in both} == {
         "npu-a3-cann90": "npu-a3",
         "npu-a5-cann90": "npu-a5",
@@ -133,7 +138,7 @@ def test_multiple_changed_dockerfiles_produce_multiple_images(tmp_path: Path) ->
 def test_new_image_with_new_dockerfile_is_selected(tmp_path: Path) -> None:
     config = _write_two_image_repo(tmp_path)
     document = yaml.safe_load(config.read_text(encoding="utf-8"))
-    document["platforms"]["npu-a3"]["images"]["cann92"] = {
+    document["platforms"]["npu-a3"]["images"]["npu-a3-cann92"] = {
         "kind": "container",
         "build": {
             "dockerfile": "docker/npu-cann92/Dockerfile",
