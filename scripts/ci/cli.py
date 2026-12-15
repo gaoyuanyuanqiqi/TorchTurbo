@@ -35,13 +35,17 @@ def _parser() -> argparse.ArgumentParser:
 
     plan = commands.add_parser("plan", help="Build an execution plan.")
     plan.add_argument("--ci-type", choices=PROFILE_NAMES, default="pull_request")
-    plan.add_argument("--image-binding", action="append", default=[], metavar="IMAGE_ID=DIGEST_REF")
+    plan.add_argument(
+        "--image-binding", action="append", default=[], metavar="IMAGE_ID=DIGEST_REF"
+    )
     plan.add_argument("--image-filter", default="")
     plan.add_argument("--target-filter", default="")
     _common(plan)
 
     commands.add_parser("execute", help="Execute one planned job.", add_help=False)
-    commands.add_parser("gate", help="Evaluate a plan and its job results.", add_help=False)
+    commands.add_parser(
+        "gate", help="Evaluate a plan and its job results.", add_help=False
+    )
 
     image = commands.add_parser("image", help="Manage runtime images.")
     image_commands = image.add_subparsers(dest="image_command", required=True)
@@ -50,7 +54,9 @@ def _parser() -> argparse.ArgumentParser:
     _common(image_plan)
 
     image_build = image_commands.add_parser("build", help="Build or reuse an image.")
-    image_build.add_argument("--image", required=True)
+    selector = image_build.add_mutually_exclusive_group(required=True)
+    selector.add_argument("--image")
+    selector.add_argument("--dockerfile")
     image_build.add_argument("--max-jobs", default="auto")
     image_build.add_argument("--force", action="store_true")
     _common(image_build)
@@ -71,14 +77,18 @@ def _parse_image_bindings(values: list[str]) -> dict[str, str]:
     for value in values:
         image_id, separator, digest_ref = value.partition("=")
         if not separator or not image_id or not digest_ref:
-            raise DiagnosticError([Diagnostic(
-                code="invalid-image-binding",
-                location="image_binding",
-                message=(
-                    f"bad --image-binding {value!r}; "
-                    "expected IMAGE_ID=DIGEST_REF"
-                ),
-            )])
+            raise DiagnosticError(
+                [
+                    Diagnostic(
+                        code="invalid-image-binding",
+                        location="image_binding",
+                        message=(
+                            f"bad --image-binding {value!r}; "
+                            "expected IMAGE_ID=DIGEST_REF"
+                        ),
+                    )
+                ]
+            )
         bindings[image_id] = digest_ref
     return bindings
 
@@ -117,13 +127,15 @@ def _run_plan(args: argparse.Namespace) -> int:
         config = load_config(root)
         facts = load_facts(root)
         plan = build_plan(config, facts, options)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - CLI reports unexpected failures
         print(f"::error::{exc}", file=sys.stderr)
-        errors = (Diagnostic(
-            code="plan-failed",
-            location="plan",
-            message=str(exc),
-        ),)
+        errors = (
+            Diagnostic(
+                code="plan-failed",
+                location="plan",
+                message=str(exc),
+            ),
+        )
     output = PlannerOutput(
         schema_version=SCHEMA_VERSION,
         status="ready" if not errors else "failed",
@@ -140,9 +152,9 @@ def _run_plan(args: argparse.Namespace) -> int:
 
 
 def _run_image_plan(args: argparse.Namespace) -> int:
-    from .tools.changed_files import has_code_changes
     from .execution.producer.config import load_config
     from .image.select_images import select_images
+    from .tools.changed_files import has_code_changes
 
     changed = read_lines(args.changed_files)
     config = load_config(repository_root())
@@ -152,25 +164,41 @@ def _run_image_plan(args: argparse.Namespace) -> int:
     )
     matrix = {"include": [{"image_id": spec.image_id} for spec in specs]}
     write_json_output(args.output, matrix)
-    append_github_output({
-        "image_jobs": json.dumps(matrix, separators=(",", ":")),
-        "image_count": len(specs),
-        "images": ",".join(spec.image_id for spec in specs),
-        "change_scope": (
-            "image_with_code" if has_code_changes(changed) else "image_only"
-        ),
-    })
+    append_github_output(
+        {
+            "image_jobs": json.dumps(matrix, separators=(",", ":")),
+            "image_count": len(specs),
+            "images": ",".join(spec.image_id for spec in specs),
+            "change_scope": (
+                "image_with_code" if has_code_changes(changed) else "image_only"
+            ),
+        }
+    )
     return 0
 
 
 def _run_image_build(args: argparse.Namespace) -> int:
     from .execution.producer.config import load_config
     from .image.build_image import get_or_build_image
+    from .tools.changed_files import normalize_repo_path
 
     root = repository_root()
-    spec = load_config(root).image_specs.get(args.image)
-    if spec is None:
-        raise ValueError(f"unknown image ID: {args.image!r}")
+    specs = load_config(root).image_specs
+    if args.image is not None:
+        spec = specs.get(args.image)
+        if spec is None:
+            raise ValueError(f"unknown image ID: {args.image!r}")
+    else:
+        dockerfile = normalize_repo_path(args.dockerfile)
+        spec = next(
+            (item for item in specs.values() if item.dockerfile == dockerfile),
+            None,
+        )
+        if spec is None:
+            raise ValueError(
+                f"unknown Dockerfile: {dockerfile!r}; expected a configured "
+                "platforms.*.images.*.build.dockerfile"
+            )
     result = get_or_build_image(
         spec,
         root,
@@ -179,15 +207,17 @@ def _run_image_build(args: argparse.Namespace) -> int:
     )
     image = result.image
     write_json_output(args.output, result.to_dict())
-    append_github_output({
-        "ref": image.ref,
-        "digest": image.digest,
-        "built": str(result.built).lower(),
-        "cache_hit": str(not result.built).lower(),
-        "elapsed_seconds": result.elapsed_seconds,
-        "image_id": image.image_id,
-        "content_hash": result.content_hash,
-    })
+    append_github_output(
+        {
+            "ref": image.ref,
+            "digest": image.digest,
+            "built": str(result.built).lower(),
+            "cache_hit": str(not result.built).lower(),
+            "elapsed_seconds": result.elapsed_seconds,
+            "image_id": image.image_id,
+            "content_hash": result.content_hash,
+        }
+    )
     return 0
 
 
@@ -200,12 +230,14 @@ def _run_image_promote(args: argparse.Namespace) -> int:
         raise ValueError(f"unknown image ID: {args.image!r}")
     result = promote_image(spec, args.digest)
     write_json_output(args.output, result.to_dict())
-    append_github_output({
-        "alias": result.alias,
-        "digest": result.image.digest,
-        "image_id": result.image.image_id,
-        "promoted": "true",
-    })
+    append_github_output(
+        {
+            "alias": result.alias,
+            "digest": result.image.digest,
+            "image_id": result.image.image_id,
+            "promoted": "true",
+        }
+    )
     return 0
 
 
@@ -218,9 +250,11 @@ def main(argv: list[str] | None = None) -> int:
         return _run_plan(args)
     if args.command == "execute":
         from .execution.consumer.executor import main as execute
+
         return execute(rest)
     if args.command == "gate":
         from .execution.finalization.gate import main as gate
+
         return gate(rest)
     handlers = {
         "plan": _run_image_plan,

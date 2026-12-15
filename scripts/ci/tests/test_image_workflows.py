@@ -101,7 +101,13 @@ def test_image_pipeline_passes_candidate_binding(repo_root: Path) -> None:
     test_pipeline = _workflow(repo_root, "ci-test-pipeline.yml")
 
     assert pipeline["jobs"]["tests"]["with"]["image_binding"] == (
-        "${{ inputs.image_id }}=${{ needs.build.outputs.ref }}"
+        "${{ needs.build.outputs.image_id }}=${{ needs.build.outputs.ref }}"
+    )
+    assert pipeline["jobs"]["tests"]["with"]["image_filter"] == (
+        "${{ needs.build.outputs.image_id }}"
+    )
+    assert pipeline["jobs"]["tests"]["with"]["artifact_prefix"] == (
+        "image-${{ needs.build.outputs.image_id }}"
     )
     assert "if" not in pipeline["jobs"]["tests"]
     assert "change_mode" not in pipeline["jobs"]["tests"]["with"]
@@ -117,11 +123,14 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     assert pipeline["jobs"]["build"]["runs-on"] == (
         "${{ vars.CI_IMAGE_RUNNER || 'ubuntu-22.04-arm' }}"
     )
+    assert pipeline["jobs"]["build"]["outputs"]["image_id"] == (
+        "${{ steps.image.outputs.image_id }}"
+    )
     assert pipeline["jobs"]["build"]["outputs"]["digest"] == (
         "${{ steps.image.outputs.digest }}"
     )
-    assert set(manual) == {"image_id", "force"}
-    assert manual["image_id"]["required"] is True
+    assert set(manual) == {"dockerfile", "force"}
+    assert manual["dockerfile"]["required"] is True
     assert manual["force"]["default"] is False
     assert "runner" not in inputs
     assert "target" not in inputs
@@ -130,7 +139,7 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     assert "target_filter" not in pipeline["jobs"]["tests"]["with"]
     assert "ci_type" not in pipeline["jobs"]["tests"]["with"]
     assert pipeline["jobs"]["build"]["concurrency"]["group"] == (
-        "ci-image-build-${{ inputs.image_id }}-"
+        "ci-image-build-${{ inputs.image_id || inputs.dockerfile }}-"
         "${{ inputs.checkout_ref || github.sha }}"
     )
     checkout = next(
@@ -144,7 +153,10 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
         for step in pipeline["jobs"]["build"]["steps"]
         if step.get("name") == "Build or reuse"
     )
+    assert build["env"]["DOCKERFILE"] == "${{ inputs.dockerfile }}"
     assert build["env"]["MAX_JOBS"] == "${{ inputs.max_jobs || 'auto' }}"
+    assert 'args+=(--dockerfile "$DOCKERFILE")' in build["run"]
+    assert 'args+=(--image "$IMAGE_ID")' in build["run"]
     assert "args+=(--force)" in build["run"]
     assert all(
         step.get("name") != "Promote manual image"
@@ -155,7 +167,7 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     assert promote["if"] == "github.event_name == 'workflow_dispatch'"
     assert promote["uses"] == "./.github/workflows/ci-image-promote.yml"
     assert promote["with"] == {
-        "image_id": "${{ inputs.image_id }}",
+        "image_id": "${{ needs.build.outputs.image_id }}",
         "digest": "${{ needs.build.outputs.digest }}",
     }
     assert promote["secrets"] == {
@@ -191,9 +203,9 @@ def test_test_pipeline_uses_only_the_unified_cli(repo_root: Path) -> None:
 def test_ci_pipeline_does_not_install_uv(repo_root: Path) -> None:
     document = _workflow(repo_root, "ci-test-pipeline.yml")
     steps = document["jobs"]["accelerator"]["steps"]
-    requirements = (
-        repo_root / "scripts/ci/config/requirements-ci.txt"
-    ).read_text(encoding="utf-8")
+    requirements = (repo_root / "scripts/ci/config/requirements-ci.txt").read_text(
+        encoding="utf-8"
+    )
 
     assert all(step.get("name") != "Install uv" for step in steps)
     assert all("uv" not in step.get("run", "") for step in steps)
@@ -206,8 +218,7 @@ def test_accelerator_adds_ci_tooling_to_pythonpath(repo_root: Path) -> None:
 
     assert (
         'export PYTHONPATH="$GITHUB_WORKSPACE/scripts'
-        '${PYTHONPATH:+:$PYTHONPATH}"'
-        in execute["run"]
+        '${PYTHONPATH:+:$PYTHONPATH}"' in execute["run"]
     )
 
 
@@ -256,7 +267,7 @@ def test_ci_checks_preserve_the_original_title_and_ruff_behavior(
     assert "allowedTypes" in title_script
     assert "'fix', 'feat', 'docs', 'style', 'refactor', 'enhance'" in title_script
     assert ruff_job["if"] == (
-        "github.event_name != 'pull_request' || " "github.event.action != 'edited'"
+        "github.event_name != 'pull_request' || github.event.action != 'edited'"
     )
     assert ruff_job["runs-on"] == "ubuntu-latest"
     assert "ref" not in checkout["with"]

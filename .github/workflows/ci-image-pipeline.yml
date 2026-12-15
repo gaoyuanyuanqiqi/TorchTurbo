@@ -24,7 +24,8 @@ on:
         required: true
   workflow_dispatch:
     inputs:
-      image_id:
+      dockerfile:
+        description: Repository-relative Dockerfile path
         required: true
         type: string
       force:
@@ -39,14 +40,15 @@ permissions:
 
 jobs:
   build:
-    name: Build or reuse ${{ inputs.image_id }}
+    name: Build or reuse ${{ inputs.image_id || inputs.dockerfile }}
     runs-on: ${{ vars.CI_IMAGE_RUNNER || 'ubuntu-22.04-arm' }}
     timeout-minutes: 350
     outputs:
+      image_id: ${{ steps.image.outputs.image_id }}
       ref: ${{ steps.image.outputs.ref }}
       digest: ${{ steps.image.outputs.digest }}
     concurrency:
-      group: ci-image-build-${{ inputs.image_id }}-${{ inputs.checkout_ref || github.sha }}
+      group: ci-image-build-${{ inputs.image_id || inputs.dockerfile }}-${{ inputs.checkout_ref || github.sha }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -72,16 +74,21 @@ jobs:
         id: image
         env:
           IMAGE_ID: ${{ inputs.image_id }}
+          DOCKERFILE: ${{ inputs.dockerfile }}
           MAX_JOBS: ${{ inputs.max_jobs || 'auto' }}
           FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
           args=(
             python3 -m ci image build
-            --image "$IMAGE_ID"
             --max-jobs "$MAX_JOBS"
             --output "$RUNNER_TEMP/image-result.json"
           )
+          if [ -n "$DOCKERFILE" ]; then
+            args+=(--dockerfile "$DOCKERFILE")
+          else
+            args+=(--image "$IMAGE_ID")
+          fi
           if [ "$FORCE" = true ]; then
             args+=(--force)
           fi
@@ -92,29 +99,29 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: ci-image-log-${{ inputs.image_id }}-${{ github.run_id }}
+          name: ci-image-log-${{ steps.image.outputs.image_id }}-${{ github.run_id }}
           path: /tmp/build.log
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true
 
   tests:
-    name: Candidate tests ${{ inputs.image_id }}
+    name: Candidate tests ${{ inputs.image_id || inputs.dockerfile }}
     needs: build
     uses: ./.github/workflows/ci-test-pipeline.yml
     with:
       checkout_ref: ${{ inputs.checkout_ref }}
-      image_filter: ${{ inputs.image_id }}
-      image_binding: ${{ inputs.image_id }}=${{ needs.build.outputs.ref }}
-      artifact_prefix: image-${{ inputs.image_id }}
+      image_filter: ${{ needs.build.outputs.image_id }}
+      image_binding: ${{ needs.build.outputs.image_id }}=${{ needs.build.outputs.ref }}
+      artifact_prefix: image-${{ needs.build.outputs.image_id }}
 
   promote:
-    name: Promote ${{ inputs.image_id }}
+    name: Promote ${{ inputs.image_id || inputs.dockerfile }}
     needs: [build, tests]
     if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/ci-image-promote.yml
     with:
-      image_id: ${{ inputs.image_id }}
+      image_id: ${{ needs.build.outputs.image_id }}
       digest: ${{ needs.build.outputs.digest }}
     secrets:
       SWR_USERNAME: ${{ secrets.SWR_USERNAME }}
