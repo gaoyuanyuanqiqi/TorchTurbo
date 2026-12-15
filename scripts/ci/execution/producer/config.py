@@ -69,15 +69,8 @@ class VenvConfig:
 
 
 @dataclass(frozen=True)
-class OverrideConfig:
-    venv: str | None = None
-    timeout_minutes: int | None = None
-
-
-@dataclass(frozen=True)
 class SuiteConfig:
     timeout_minutes: dict[str, int]
-    overrides: dict[str, OverrideConfig] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -201,7 +194,7 @@ class ConfigReader:
         for target, platform in config.platforms.items():
             self._validate_platform(target, platform)
         self._validate_pytest(config)
-        self._validate_suite(config, "tests.integration", config.tests.integration)
+        self._validate_suite("tests.integration", config.tests.integration)
         self._validate_profiles(config, runtime_images)
 
     def _validate_platform(self, target: str, platform: PlatformConfig) -> None:
@@ -227,17 +220,11 @@ class ConfigReader:
 
     def _validate_suite(
         self,
-        config: CiConfig,
         path: str,
         suite: SuiteConfig,
     ) -> None:
         for device in suite.timeout_minutes:
             self._check(device in DEVICES, f"{path}.timeout_minutes.{device}", "unknown device")
-        for name, override in suite.overrides.items():
-            if override.venv is not None:
-                self._check(override.venv in config.venvs,
-                            f"{path}.overrides.{name}.venv",
-                            f"unknown venv {override.venv!r}")
 
     def _validate_pytest(self, config: CiConfig) -> None:
         path = "tests.pytest"

@@ -21,7 +21,7 @@ from ...contracts.planner_contract import (
 from ...image.build_image import resolve_image
 from ...image.image_config import RuntimeImage
 from ...image.registry import RegistryError
-from .config import FRAMEWORK_VENVS, CiConfig, OverrideConfig, PytestJobConfig
+from .config import FRAMEWORK_VENVS, CiConfig, PytestJobConfig
 from .facts import CiFacts, IntegrationFact
 
 _DIGEST_REF = re.compile(r"[^@]+@sha256:[0-9a-f]{64}\Z")
@@ -75,12 +75,9 @@ def slugify(value: str) -> str:
 
 def _resolve_venv_name(
     config: CiConfig,
-    override: OverrideConfig | None,
     model_type: str | None,
     framework: str | None,
 ) -> str:
-    if override is not None and override.venv is not None:
-        return override.venv
     framework = FRAMEWORK_VENVS.get(framework, framework) if framework else None
     names = (
         f"{model_type}_{framework}" if model_type and framework else "",
@@ -254,16 +251,8 @@ def _claim_job_id(base: str, seen: set[str], suffix: str) -> str:
 def _integration_timeout(
     config: CiConfig,
     device: str,
-    case_id: str,
 ) -> int | None:
-    policy = config.tests.integration
-    timeout = policy.timeout_minutes.get(device)
-    if timeout is None:
-        return None
-    override = policy.overrides.get(case_id)
-    if override is not None and override.timeout_minutes is not None:
-        return max(timeout, override.timeout_minutes)
-    return timeout
+    return config.tests.integration.timeout_minutes.get(device)
 
 
 def _job_plan(
@@ -399,7 +388,6 @@ def _integration_job_plans(
                 ranks=case.ranks,
                 venv_name=_resolve_venv_name(
                     config,
-                    config.tests.integration.overrides.get(case.case_id),
                     case.model_type,
                     case.framework,
                 ),
@@ -414,7 +402,7 @@ def _integration_job_plans(
                         ),
                     ),
                 ),
-                timeout=_integration_timeout(config, case.device, case.case_id),
+                timeout=_integration_timeout(config, case.device),
             )
             if plan is not None:
                 plans.append(plan)

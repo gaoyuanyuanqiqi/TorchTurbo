@@ -50,7 +50,6 @@ def test_tests_declare_pytest_jobs_and_suite_settings(config: CiConfig) -> None:
         "npu": 60,
         "gpu": 60,
     }
-    assert config.tests.integration.overrides == {}
     assert [
         (job.id, job.venv, job.ranks, job.paths)
         for job in config.tests.pytest.dirs["engine"]

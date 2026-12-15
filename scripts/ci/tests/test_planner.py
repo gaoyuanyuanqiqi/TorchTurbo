@@ -15,7 +15,6 @@ from ci.cli import main
 from ci.execution.producer import planner
 from ci.execution.producer.config import (
     CiConfig,
-    OverrideConfig,
 )
 from ci.execution.producer.facts import CiFacts
 from ci.execution.producer.matrix import matrix_outputs
@@ -153,63 +152,27 @@ def test_profile_pytest_dirs_select_static_jobs(
         ] == expected
 
 
-def test_integration_case_override_selects_venv(
-    config: CiConfig,
-    facts: CiFacts,
-    pr_plan: ExecutionPlan,
-) -> None:
-    job = next(item for item in pr_plan.jobs if item.kind == "integration")
-    spec = next(
-        task.spec for task in job.tasks if isinstance(task.spec, IntegrationSpec)
-    )
-    integration = replace(
-        config.tests.integration,
-        overrides={
-            **config.tests.integration.overrides,
-            spec.case_id: OverrideConfig(venv="llamafactory_v0"),
-        },
-    )
-    candidate = replace(
-        config,
-        tests=replace(config.tests, integration=integration),
-    )
-
-    plan = _build_plan(candidate, facts)
-    planned_job = next(item for item in plan.jobs if item.id == job.id)
-    assert planned_job.runtime.venv.name == "llamafactory_v0"
-
-
 def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
     assert _resolve_venv_name(
         config,
-        None,
         "qwen4_exp",
         "msswift",
     ) == "msswift"
     assert _resolve_venv_name(
         config,
-        None,
         "bailing_v3",
         "llamafactory",
     ) == "llamafactory_v0"
     assert _resolve_venv_name(
         config,
-        None,
         "qwen4_exp",
         None,
     ) == "default"
     assert _resolve_venv_name(
         config,
-        None,
         "unknown",
         None,
     ) == "default"
-    assert _resolve_venv_name(
-        config,
-        OverrideConfig(venv="llamafactory_v0"),
-        "qwen4_exp",
-        "swift",
-    ) == "llamafactory_v0"
 
     case = next(
         item for item in facts.integration
@@ -217,7 +180,6 @@ def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
     )
     assert _resolve_venv_name(
         config,
-        config.tests.integration.overrides.get(case.case_id),
         case.model_type,
         case.framework,
     ) == "llamafactory_v0"
