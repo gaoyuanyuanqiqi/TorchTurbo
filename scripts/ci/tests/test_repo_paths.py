@@ -8,9 +8,7 @@ from ci.tools.changed_files import (
 
 
 def test_normalize_repo_path_uses_posix_separators() -> None:
-    assert normalize_repo_path("./docker\\npu\\Dockerfile_aarch64") == (
-        "docker/npu/Dockerfile_aarch64"
-    )
+    assert normalize_repo_path("./docker\\npu\\Dockerfile_aarch64") == ("docker/npu/Dockerfile_aarch64")
     assert normalize_repo_path("") == ""
 
 
@@ -44,5 +42,5 @@ def test_only_dockerfiles_are_image_inputs() -> None:
     assert not is_dockerfile_path("docker/npu/setup.sh")
     assert not is_dockerfile_path("docker/npu/README.md")
     assert not is_dockerfile_path("scripts/ci/config/ci_config.yml")
-    assert not is_dockerfile_path("scripts/ci/image/select_images.py")
+    assert not is_dockerfile_path("scripts/ci/image/changed_images.py")
     assert not is_dockerfile_path("src/model.py")

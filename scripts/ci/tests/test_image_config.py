@@ -8,12 +8,12 @@ import yaml
 from ci import cli
 from ci.contracts.base import DiagnosticError
 from ci.execution.producer.config import load_config
+from ci.image.changed_images import select_changed_images
 from ci.image.image_config import (
     ImageError,
     RuntimeImage,
     split_reference,
 )
-from ci.image.select_images import select_images
 
 
 def _config() -> dict:
@@ -219,7 +219,7 @@ def test_unknown_container_recipe_fields_are_ignored(tmp_path: Path) -> None:
 def test_changed_image_selection_and_cli_matrix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _write_repo(tmp_path)
     dockerfile = "docker/npu/Dockerfile_aarch64"
-    specs = select_images(
+    specs = select_changed_images(
         load_config(tmp_path).image_specs.values(),
         changed_files=[dockerfile],
     )

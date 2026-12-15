@@ -6,7 +6,8 @@ import pytest
 import yaml
 
 from ci.execution.producer.config import load_config
-from ci.image.select_images import ImageSelectionError, select_images
+from ci.image.changed_images import select_changed_images
+from ci.image.image_config import ImageError
 
 
 def _write_two_image_repo(root: Path) -> Path:
@@ -86,7 +87,7 @@ def _specs(root: Path):
 
 def test_changed_files_select_only_mapped_images(tmp_path: Path) -> None:
     _write_two_image_repo(tmp_path)
-    selected = select_images(
+    selected = select_changed_images(
         _specs(tmp_path),
         changed_files=["docker/npu/Dockerfile_aarch64"],
     )
@@ -97,8 +98,8 @@ def test_changed_files_select_only_mapped_images(tmp_path: Path) -> None:
 
 def test_changed_images_reject_unmapped_dockerfile(tmp_path: Path) -> None:
     _write_two_image_repo(tmp_path)
-    with pytest.raises(ImageSelectionError, match="not mapped"):
-        select_images(
+    with pytest.raises(ImageError, match="not mapped"):
+        select_changed_images(
             _specs(tmp_path),
             changed_files=["docker/other/Dockerfile_unknown"],
         )
@@ -107,10 +108,10 @@ def test_changed_images_reject_unmapped_dockerfile(tmp_path: Path) -> None:
 def test_non_dockerfile_changes_select_no_images(tmp_path: Path) -> None:
     _write_two_image_repo(tmp_path)
     specs = _specs(tmp_path)
-    assert select_images(specs, changed_files=["docs/ci.md"]) == []
-    assert select_images(specs, changed_files=["docker/npu/setup.sh"]) == []
+    assert select_changed_images(specs, changed_files=["docs/ci.md"]) == []
+    assert select_changed_images(specs, changed_files=["docker/npu/setup.sh"]) == []
     assert (
-        select_images(
+        select_changed_images(
             specs,
             changed_files=["scripts/ci/config/ci_config.yml"],
         )
@@ -120,7 +121,7 @@ def test_non_dockerfile_changes_select_no_images(tmp_path: Path) -> None:
 
 def test_multiple_changed_dockerfiles_produce_multiple_images(tmp_path: Path) -> None:
     _write_two_image_repo(tmp_path)
-    both = select_images(
+    both = select_changed_images(
         _specs(tmp_path),
         changed_files=[
             "docker/npu/Dockerfile_aarch64",
@@ -153,7 +154,7 @@ def test_new_image_with_new_dockerfile_is_selected(tmp_path: Path) -> None:
     dockerfile.parent.mkdir(parents=True)
     dockerfile.write_text("FROM base:new\n", encoding="utf-8")
 
-    selected = select_images(
+    selected = select_changed_images(
         _specs(tmp_path),
         changed_files=[
             "scripts/ci/config/ci_config.yml",
@@ -167,4 +168,4 @@ def test_deleted_dockerfile_not_in_added_or_modified_list_is_a_no_op(
     tmp_path: Path,
 ) -> None:
     _write_two_image_repo(tmp_path)
-    assert select_images(_specs(tmp_path), changed_files=[]) == []
+    assert select_changed_images(_specs(tmp_path), changed_files=[]) == []

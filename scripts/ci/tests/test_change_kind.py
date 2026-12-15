@@ -13,31 +13,56 @@ from ci.cli import main
 def test_classify_changes_uses_image_code_docs_priority() -> None:
     assert classify_changes([]) == ChangeKind.CODE
     assert classify_changes(["docs/design.md", "README.md"]) == ChangeKind.DOCS_ONLY
-    assert classify_changes([
-        "docs/design.md",
-        "scripts/ci/execution/producer/planner.py",
-    ]) == ChangeKind.CODE
+    assert (
+        classify_changes(
+            [
+                "docs/design.md",
+                "scripts/ci/execution/producer/planner.py",
+            ]
+        )
+        == ChangeKind.CODE
+    )
     assert classify_changes(["requirements.txt"]) == ChangeKind.CODE
     assert classify_changes(["docker/npu/Dockerfile_aarch64"]) == ChangeKind.IMAGE
     assert classify_changes(["docker/npu/setup.sh"]) == ChangeKind.CODE
     assert classify_changes(["scripts/ci/config/ci_config.yml"]) == ChangeKind.CODE
-    assert classify_changes(["scripts/ci/image/select_images.py"]) == ChangeKind.CODE
-    assert classify_changes([
-        "docker/npu/Dockerfile_aarch64",
-        "docs/design.md",
-    ]) == ChangeKind.IMAGE
-    assert classify_changes([
-        "docker/npu/Dockerfile_aarch64",
-        "scripts/ci/execution/producer/planner.py",
-    ]) == ChangeKind.IMAGE
-    assert classify_changes([
-        "docker/npu-new/Dockerfile_new",
-        "scripts/ci/config/ci_config.yml",
-    ]) == ChangeKind.IMAGE
-    assert classify_changes([
-        "docker/npu/setup.sh",
-        "scripts/ci/execution/producer/planner.py",
-    ]) == ChangeKind.CODE
+    assert classify_changes(["scripts/ci/image/changed_images.py"]) == ChangeKind.CODE
+    assert (
+        classify_changes(
+            [
+                "docker/npu/Dockerfile_aarch64",
+                "docs/design.md",
+            ]
+        )
+        == ChangeKind.IMAGE
+    )
+    assert (
+        classify_changes(
+            [
+                "docker/npu/Dockerfile_aarch64",
+                "scripts/ci/execution/producer/planner.py",
+            ]
+        )
+        == ChangeKind.IMAGE
+    )
+    assert (
+        classify_changes(
+            [
+                "docker/npu-new/Dockerfile_new",
+                "scripts/ci/config/ci_config.yml",
+            ]
+        )
+        == ChangeKind.IMAGE
+    )
+    assert (
+        classify_changes(
+            [
+                "docker/npu/setup.sh",
+                "scripts/ci/execution/producer/planner.py",
+            ]
+        )
+        == ChangeKind.CODE
+    )
 
 
 def test_cli_reads_changed_files(tmp_path: Path, capsys) -> None:
@@ -56,11 +81,15 @@ def test_cli_missing_file_fails_closed(tmp_path: Path, capsys) -> None:
 
 def test_has_code_changes_ignores_images_and_docs() -> None:
     assert not has_code_changes(["docker/npu/Dockerfile_aarch64"])
-    assert not has_code_changes([
-        "docker/npu/Dockerfile_aarch64",
-        "docs/design.md",
-    ])
-    assert has_code_changes([
-        "docker/npu/Dockerfile_aarch64",
-        "scripts/ci/cli.py",
-    ])
+    assert not has_code_changes(
+        [
+            "docker/npu/Dockerfile_aarch64",
+            "docs/design.md",
+        ]
+    )
+    assert has_code_changes(
+        [
+            "docker/npu/Dockerfile_aarch64",
+            "scripts/ci/cli.py",
+        ]
+    )

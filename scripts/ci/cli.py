@@ -145,12 +145,12 @@ def _run_plan(args: argparse.Namespace) -> int:
 
 def _run_image_plan(args: argparse.Namespace) -> int:
     from .execution.producer.config import load_config
-    from .image.select_images import select_images
+    from .image.changed_images import select_changed_images
     from .tools.changed_files import has_code_changes
 
     changed = read_lines(args.changed_files)
     config = load_config(repository_root())
-    specs = select_images(
+    specs = select_changed_images(
         config.image_specs.values(),
         changed_files=changed,
     )

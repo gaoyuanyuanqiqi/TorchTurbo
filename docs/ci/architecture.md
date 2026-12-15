@@ -68,7 +68,7 @@ scripts/ci/
 
   image/
     image_config.py
-    select_images.py
+    changed_images.py
     build_image.py
     registry.py
 
