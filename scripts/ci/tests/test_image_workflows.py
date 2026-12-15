@@ -158,6 +158,9 @@ def test_image_build_result_feeds_candidate_tests(repo_root: Path) -> None:
     assert pipeline["jobs"]["build"]["outputs"]["digest"] == (
         "${{ steps.image.outputs.digest }}"
     )
+    assert pipeline["jobs"]["build"]["outputs"]["built"] == (
+        "${{ steps.image.outputs.built }}"
+    )
     upload = next(
         step
         for step in pipeline["jobs"]["build"]["steps"]
@@ -171,7 +174,10 @@ def test_image_build_result_feeds_candidate_tests(repo_root: Path) -> None:
 
     tests = pipeline["jobs"]["tests"]
     assert tests["needs"] == "build"
-    assert tests["if"] == "github.event_name == 'workflow_dispatch'"
+    assert tests["if"] == (
+        "github.event_name == 'workflow_dispatch' && "
+        "needs.build.outputs.built == 'true'"
+    )
     assert tests["uses"] == "./.github/workflows/ci-test-pipeline.yml"
     assert tests["with"] == {
         "checkout_ref": "${{ inputs.checkout_ref }}",
@@ -239,7 +245,11 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     )
     promote = pipeline["jobs"]["promote"]
     assert promote["needs"] == ["build", "tests"]
-    assert promote["if"] == "github.event_name == 'workflow_dispatch'"
+    assert "always()" in promote["if"]
+    assert "github.event_name == 'workflow_dispatch'" in promote["if"]
+    assert "needs.build.result == 'success'" in promote["if"]
+    assert "needs.tests.result == 'success'" in promote["if"]
+    assert "needs.tests.result == 'skipped'" in promote["if"]
     assert promote["uses"] == "./.github/workflows/ci-image-promote.yml"
     assert promote["with"] == {
         "image_id": "${{ needs.build.outputs.image_id }}",
