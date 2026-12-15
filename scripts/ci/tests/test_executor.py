@@ -262,8 +262,7 @@ def test_pytest_command_uses_only_plan_evidence(tmp_path: Path, pr_plan) -> None
     command = job_support.pytest_command(
         _fake_venv(tmp_path, job), spec, tmp_path / "junit.xml"
     )
-    assert command[-len(spec.test_files):] == list(spec.test_files)
-    assert spec.device_marker == ""
+    assert command[-len(spec.paths):] == list(spec.paths)
     assert command.count("-m") == 1
     assert command[1:3] == ["-m", "pytest"]
 

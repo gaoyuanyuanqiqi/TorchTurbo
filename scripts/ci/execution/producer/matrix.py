@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections import Counter
 from typing import Any
 
-from ...contracts.planner_contract import ExecutionPlan, Job, PytestSpec
+from ...contracts.planner_contract import ExecutionPlan
 from .config import CiConfig
-from .planner import slugify
 
 
 def matrix_outputs(
@@ -17,13 +15,10 @@ def matrix_outputs(
     """Build platform matrix entries without embedding full job payloads."""
     output = {f"{device}_jobs": [] for device in ("cpu", "npu", "gpu")}
     output["container_jobs"] = []
-    images_by_target = Counter(
-        image.target for image in config.runtime_images.values()
-    )
     for job in plan.jobs:
         item = {
             "job_id": job.id,
-            "display_name": _display_name(job, images_by_target),
+            "display_name": job.id,
             "image_ref": job.runtime.image.ref,
             "device": job.runtime.device,
             "target": job.runtime.target,
@@ -46,23 +41,3 @@ def github_outputs(plan: ExecutionPlan, config: CiConfig) -> dict[str, str]:
         )
         values[f"{key[:-1]}_count"] = str(len(items))
     return values
-
-
-def _display_name(job: Job, images_by_target: Counter[str]) -> str:
-    """Return a compact human-facing name without changing the job contract."""
-    if job.kind != "pytest":
-        return job.id
-    spec = next(
-        (task.spec for task in job.tasks if isinstance(task.spec, PytestSpec)),
-        None,
-    )
-    if spec is None:
-        return job.id
-    image_suffix = (
-        "" if images_by_target[job.runtime.target] == 1
-        else f"-{job.runtime.image.image_id}"
-    )
-    return slugify(
-        f"pytest-{spec.directory}-{job.runtime.target}"
-        f"{image_suffix}-{job.runtime.venv.name}"
-    )

@@ -40,9 +40,7 @@ class Runtime(Contract):
 
 @dataclass(frozen=True)
 class PytestSpec(Contract):
-    directory: str
-    test_files: tuple[str, ...]
-    device_marker: str
+    paths: tuple[str, ...]
 
 
 @dataclass(frozen=True)

@@ -49,16 +49,10 @@ class PlanOptions:
 
 
 @dataclass(frozen=True)
-class _PytestSelection:
-    directory: str
-    definition: PytestJobConfig
-
-
-@dataclass(frozen=True)
 class _Selection:
     image: RuntimeImage
     device: str
-    pytest: tuple[_PytestSelection, ...]
+    pytest: tuple[PytestJobConfig, ...]
     integration: tuple[IntegrationFact, ...]
 
 
@@ -127,7 +121,7 @@ def _select_profile(
         pytest_dirs = tuple(entry.pytest_dirs or ())
         integration_cases = tuple(entry.integration_cases or ())
         device = config.platforms[image.target].device
-        pytest_selections: list[_PytestSelection] = []
+        pytest_selections: list[PytestJobConfig] = []
         entries = (
             sorted(config.tests.pytest.dirs.items())
             if "all" in pytest_dirs
@@ -144,9 +138,7 @@ def _select_profile(
                     "unknown-pytest-directory",
                 ))
                 continue
-            pytest_selections.extend(
-                _PytestSelection(directory, job) for job in jobs
-            )
+            pytest_selections.extend(jobs)
         selected_cases = tuple(
             case
             for case in facts.integration
@@ -358,8 +350,7 @@ def _pytest_job_plans(
     job_ids: set[str] = set()
     plans: list[_JobPlan] = []
     for selection in selections:
-        for selected in selection.pytest:
-            definition = selected.definition
+        for definition in selection.pytest:
             plan = _job_plan(
                 config,
                 job_ids,
@@ -372,11 +363,7 @@ def _pytest_job_plans(
                 task_defs=(
                     (
                         "run",
-                        PytestSpec(
-                            selected.directory,
-                            tuple(definition.paths),
-                            "",
-                        ),
+                        PytestSpec(tuple(definition.paths)),
                     ),
                 ),
                 timeout=_timeout(

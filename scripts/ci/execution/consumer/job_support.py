@@ -24,14 +24,11 @@ def pytest_report_path(output_dir: Path, index: int) -> Path:
 
 def pytest_command(venv: Venv, spec: PytestSpec, junit: Path) -> list[str]:
     args = shlex.split(os.environ.get("PYTEST_ARGS", "-v --durations=20"))
-    command = [str(venv.python), "-m", "pytest", *args]
-    if spec.device_marker:
-        command.extend(["-m", spec.device_marker])
     return [
-        *command,
+        str(venv.python), "-m", "pytest", *args,
         "--continue-on-collection-errors",
         f"--junitxml={junit}",
-        *spec.test_files,
+        *spec.paths,
     ]
 
 

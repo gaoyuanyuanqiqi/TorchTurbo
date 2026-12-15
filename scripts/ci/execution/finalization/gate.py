@@ -42,7 +42,7 @@ def _plan_failures(plan: ExecutionPlan) -> list[dict[str, Any]]:
         for task in job.tasks:
             if not isinstance(task.spec, PytestSpec):
                 continue
-            for path in task.spec.test_files:
+            for path in task.spec.paths:
                 route = (job.runtime.image.image_id, path, job.runtime.target, job.runtime.device)
                 if route in routes:
                     failures.append(_failure(

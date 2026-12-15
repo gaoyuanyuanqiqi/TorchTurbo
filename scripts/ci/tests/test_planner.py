@@ -69,7 +69,7 @@ def test_pull_request_profile(
             assert job.runtime.device == "npu"
             assert job.runtime.image.image_id == "npu-a3-cann90"
             assert all(
-                isinstance(task.spec, PytestSpec) and task.spec.device_marker == ""
+                isinstance(task.spec, PytestSpec)
                 for task in job.tasks
             )
         if job.runtime.device == "cpu":
@@ -93,8 +93,7 @@ def test_pytest_jobs_expand_static_definitions(
             job.id,
             job.runtime.venv.name,
             job.runtime.ranks,
-            job.tasks[0].spec.directory,
-            job.tasks[0].spec.test_files,
+            job.tasks[0].spec.paths,
         )
         for job in sorted(jobs.values(), key=lambda item: item.id)
     ] == [
@@ -102,21 +101,18 @@ def test_pytest_jobs_expand_static_definitions(
             "pytest-adapters-llamafactory-v0",
             "llamafactory_v0",
             1,
-            "adapters",
             ("tests/unit_tests/adapters/llamafactory_v0",),
         ),
         (
             "pytest-adapters-msswift",
             "msswift",
             1,
-            "adapters",
             ("tests/unit_tests/adapters/msswift",),
         ),
         (
             "pytest-engine",
             "default",
             2,
-            "engine",
             ("tests/unit_tests/engine",),
         ),
     ]
@@ -162,7 +158,7 @@ def test_pytest_timeout_override(
     spec = next(
         task.spec for task in job.tasks if isinstance(task.spec, PytestSpec)
     )
-    path = spec.test_files[0]
+    path = spec.paths[0]
     override = config.tests.pytest.overrides.get(path, OverrideConfig())
     pytest_config = replace(
         config.tests.pytest,
@@ -275,14 +271,16 @@ def test_nightly_profile(
     assert Counter(job.kind for job in nightly_plan.jobs) == {
         "pytest": 3,
     }
-    pytest_dirs = {
-        task.spec.directory
+    pytest_jobs = {
+        job.id
         for job in nightly_plan.jobs
         if job.kind == "pytest"
-        for task in job.tasks
-        if isinstance(task.spec, PytestSpec)
     }
-    assert {"adapters", "engine"} == pytest_dirs
+    assert {
+        "pytest-adapters-llamafactory-v0",
+        "pytest-adapters-msswift",
+        "pytest-engine",
+    } == pytest_jobs
     integration_cases = {
         (task.spec.suite, task.spec.case_id)
         for job in nightly_plan.jobs
@@ -446,6 +444,10 @@ def test_matrix_container_jobs_use_image_kind(
     matrices = matrix_outputs(plan, config)
     assert all(
         item["image_ref"]
+        for item in matrices["container_jobs"]
+    )
+    assert all(
+        item["display_name"] == item["job_id"]
         for item in matrices["container_jobs"]
     )
     assert any(
