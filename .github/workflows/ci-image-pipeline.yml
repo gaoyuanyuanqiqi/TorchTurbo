@@ -22,6 +22,15 @@ on:
         required: true
       SWR_PASSWORD:
         required: true
+  workflow_dispatch:
+    inputs:
+      image_id:
+        required: true
+        type: string
+      force:
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -35,14 +44,15 @@ jobs:
     timeout-minutes: 350
     outputs:
       ref: ${{ steps.image.outputs.ref }}
+      digest: ${{ steps.image.outputs.digest }}
     concurrency:
-      group: ci-image-build-${{ inputs.image_id }}-${{ inputs.checkout_ref }}
+      group: ci-image-build-${{ inputs.image_id }}-${{ inputs.checkout_ref || github.sha }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ inputs.checkout_ref }}
+          ref: ${{ inputs.checkout_ref || github.sha }}
           persist-credentials: false
 
       - uses: ./.github/actions/setup-ci
@@ -62,7 +72,7 @@ jobs:
         id: image
         env:
           IMAGE_ID: ${{ inputs.image_id }}
-          MAX_JOBS: ${{ inputs.max_jobs }}
+          MAX_JOBS: ${{ inputs.max_jobs || 'auto' }}
           FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
@@ -97,3 +107,15 @@ jobs:
       image_filter: ${{ inputs.image_id }}
       image_binding: ${{ inputs.image_id }}=${{ needs.build.outputs.ref }}
       artifact_prefix: image-${{ inputs.image_id }}
+
+  promote:
+    name: Promote ${{ inputs.image_id }}
+    needs: [build, tests]
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/ci-image-promote.yml
+    with:
+      image_id: ${{ inputs.image_id }}
+      digest: ${{ needs.build.outputs.digest }}
+    secrets:
+      SWR_USERNAME: ${{ secrets.SWR_USERNAME }}
+      SWR_PASSWORD: ${{ secrets.SWR_PASSWORD }}

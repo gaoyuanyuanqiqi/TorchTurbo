@@ -1,6 +1,19 @@
 name: CI Image Promote
 
 on:
+  workflow_call:
+    inputs:
+      image_id:
+        required: true
+        type: string
+      digest:
+        required: true
+        type: string
+    secrets:
+      SWR_USERNAME:
+        required: true
+      SWR_PASSWORD:
+        required: true
   workflow_dispatch:
     inputs:
       image_id:
