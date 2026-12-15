@@ -129,9 +129,7 @@ class ConfigReader:
             return OmegaConf.to_object(merged)
         except (OSError, ValueError, YAMLError, OmegaConfBaseException) as exc:
             message = str(exc).splitlines()[0] or type(exc).__name__
-            raise CiConfigError(
-                [_diagnostic(self._error_location(exc), message)]
-            ) from exc
+            raise CiConfigError([_diagnostic(self._error_location(exc), message)]) from exc
 
     def _images(self, config: CiConfig) -> CiConfig:
         runtime_images: dict[str, RuntimeImage] = {}
@@ -144,9 +142,7 @@ class ConfigReader:
                     self.issues.append(_diagnostic(path, "duplicate image ID"))
                     continue
                 if image.kind == "host":
-                    runtime_images[image_id] = RuntimeImage(
-                        image_id, target, "host", image.ref
-                    )
+                    runtime_images[image_id] = RuntimeImage(image_id, target, "host", image.ref)
                     continue
                 try:
                     spec = build_image_spec(
@@ -171,9 +167,7 @@ class ConfigReader:
                     continue
                 dockerfiles[spec.dockerfile] = image_id
 
-                runtime_images[image_id] = RuntimeImage(
-                    image_id, target, "container", image.ref
-                )
+                runtime_images[image_id] = RuntimeImage(image_id, target, "container", image.ref)
                 image_specs[image_id] = spec
         return replace(config, runtime_images=runtime_images, image_specs=image_specs)
 
@@ -252,9 +246,7 @@ class ConfigReader:
             for index, job in enumerate(jobs):
                 where = f"{directory_path}[{index}]"
                 self._check(bool(job.id.strip()), f"{where}.id", "must not be empty")
-                self._check(
-                    job.id not in seen_ids, f"{where}.id", "duplicate pytest job ID"
-                )
+                self._check(job.id not in seen_ids, f"{where}.id", "duplicate pytest job ID")
                 seen_ids.add(job.id)
                 self._check(
                     job.venv in config.venvs,
@@ -301,9 +293,7 @@ class ConfigReader:
                         f"{where}.pytest_dirs",
                         f"unknown pytest directory {directory!r}",
                     )
-                self._validate_selection(
-                    selection.integration_cases, f"{where}.integration_cases"
-                )
+                self._validate_selection(selection.integration_cases, f"{where}.integration_cases")
                 for case_id in selection.integration_cases or ():
                     suite, separator, case = case_id.partition("/")
                     self._check(
@@ -321,9 +311,7 @@ class ConfigReader:
             path,
             "[all] cannot be combined with other values",
         )
-        self._check(
-            len(values) == len(set(values)), path, "must not contain duplicate values"
-        )
+        self._check(len(values) == len(set(values)), path, "must not contain duplicate values")
 
     def _check(self, condition: bool, path: str, message: str) -> None:
         if not condition:
@@ -355,9 +343,7 @@ def bind_image_refs(
     for name, image in config.runtime_images.items():
         ref = refs.get(name) or image.ref
         if name in required and image.kind == "container" and "@sha256:" not in ref:
-            issues.append(
-                _diagnostic(f"runtime_images.{name}.ref", "must be digest-pinned")
-            )
+            issues.append(_diagnostic(f"runtime_images.{name}.ref", "must be digest-pinned"))
         runtime_images[name] = replace(image, ref=ref)
     if issues:
         raise CiConfigError(issues)

@@ -21,6 +21,9 @@ dev = [
     "pytest>=7.0",
 ]
 
+[tool.ruff]
+line-length = 120
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/torchturbo"]
 
