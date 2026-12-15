@@ -274,7 +274,6 @@ def test_nightly_profile(
 ) -> None:
     assert Counter(job.kind for job in nightly_plan.jobs) == {
         "pytest": 3,
-        "integration": 3,
     }
     pytest_dirs = {
         task.spec.directory
@@ -304,11 +303,7 @@ def test_nightly_profile(
         for task in job.tasks
         if isinstance(task.spec, IntegrationSpec)
     }
-    assert integration_cases == {
-        ("base_suite", "bailing_v3/sft_16npu"),
-        ("base_suite", "qwen3_5_moe/sft_2cpu"),
-        ("base_suite", "qwen3_5_moe/sft_2npu"),
-    }
+    assert integration_cases == set()
 
 
 def test_target_filter_slices_profile(

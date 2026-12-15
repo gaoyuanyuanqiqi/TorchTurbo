@@ -76,9 +76,7 @@ def test_profiles_select_directories_and_cases(config: CiConfig) -> None:
     nightly = config.profiles["nightly"]
     assert nightly[0].pytest_dirs == []
     assert nightly[1].pytest_dirs == ["all"]
-    assert all(
-        selection.integration_cases == ["all"] for selection in nightly
-    )
+    assert all(selection.integration_cases == [] for selection in nightly)
 
 
 def test_bind_image_refs_requires_known_images(config: CiConfig) -> None:

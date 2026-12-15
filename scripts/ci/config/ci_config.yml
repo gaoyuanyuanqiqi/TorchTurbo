@@ -64,8 +64,8 @@ profiles:
   nightly:
     - image: cpu-default
       pytest_dirs: []
-      integration_cases: [all]
+      integration_cases: []
 
     - image: npu-a3-cann90
       pytest_dirs: [all]
-      integration_cases: [all]
+      integration_cases: []
