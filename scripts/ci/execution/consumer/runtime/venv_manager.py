@@ -26,19 +26,20 @@ class Venv:
     def environment(self) -> dict[str, str]:
         env = os.environ.copy()
         env.pop("PYTHONPATH", None)
-        env.update({
-            "VIRTUAL_ENV": str(self.path),
-            "PYTHONNOUSERSITE": "1",
-            "PATH": f"{self.path / 'bin'}:{env.get('PATH', '')}",
-        })
+        env.update(
+            {
+                "VIRTUAL_ENV": str(self.path),
+                "PYTHONNOUSERSITE": "1",
+                "PATH": f"{self.path / 'bin'}:{env.get('PATH', '')}",
+            }
+        )
         return env
 
 
 class VenvManager:
     """Build the venv selected by one Job."""
 
-    def __init__(self, root: Path, venv_root: Path, device: str,
-                 log_path: Path, spec: VenvSpec) -> None:
+    def __init__(self, root: Path, venv_root: Path, device: str, log_path: Path, spec: VenvSpec) -> None:
         self.root = root
         self.venv_root = venv_root
         self.device = device
@@ -49,11 +50,12 @@ class VenvManager:
         target = self.venv_root / self.spec.name
         if target.exists():
             shutil.rmtree(target)
-        self._install(target)
-        return Venv(path=target, python=target / "bin" / "python", spec=self.spec)
+        venv = Venv(path=target, python=target / "bin" / "python", spec=self.spec)
+        self._install(venv)
+        return venv
 
-    def _install(self, target: Path) -> None:
-        spec = self.spec
+    def _install(self, venv: Venv) -> None:
+        target = venv.path
         self.venv_root.mkdir(parents=True, exist_ok=True)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         print(f"[venv] creating {target.name} with pip", flush=True)
@@ -63,24 +65,19 @@ class VenvManager:
         command.append(str(target))
         self._run(command, cwd=self.root, environment=os.environ.copy())
 
-        venv = Venv(path=target, python=target / "bin" / "python", spec=spec)
         environment = venv.environment()
         if self.device == "cpu":
             self._install_packages(venv, [f"torch=={CPU_TORCH_VERSION}"])
 
         constraints = target / "ci-constraints.txt"
         constraints.write_text(self._constraints(venv, environment), encoding="utf-8")
-        for requirements in spec.requirements:
-            self._install_packages(venv, [
-                "-r", str(self.root / requirements),
-                "-c", str(constraints),
-            ])
-        for package in spec.overrides:
+        for requirements in self.spec.requirements:
+            args = ["-r", str(self.root / requirements), "-c", str(constraints)]
+            self._install_packages(venv, args)
+        for package in self.spec.overrides:
             self._install_packages(venv, [package, "-c", str(constraints)])
 
-        self._install_packages(venv, [
-            "--no-build-isolation", "--no-deps", "-e", str(self.root),
-        ])
+        self._install_packages(venv, ["--no-build-isolation", "--no-deps", "-e", str(self.root)])
         print(f"[venv] ready: {target}", flush=True)
 
     def _constraints(self, venv: Venv, environment: dict[str, str]) -> str:
@@ -94,27 +91,25 @@ class VenvManager:
         )
         result = subprocess.run(
             [str(venv.python), "-c", code, *packages],
-            cwd=self.root, env=environment, capture_output=True, text=True, check=True,
+            cwd=self.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=True,
         )
         return result.stdout
 
     def _install_packages(self, venv: Venv, args: list[str]) -> None:
-        self._run(
-            [
-                str(venv.python),
-                "-m",
-                "pip",
-                "install",
-                "--disable-pip-version-check",
-                *args,
-            ],
-            cwd=self.root, environment=venv.environment(),
-        )
+        command = [str(venv.python), "-m", "pip", "install", "--disable-pip-version-check", *args]
+        self._run(command, cwd=self.root, environment=venv.environment())
 
     def _run(self, command: list[str], cwd: Path, environment: dict[str, str]) -> None:
         rc, _ = run_stream(
-            command, cwd=cwd, environment=environment,
-            log_path=self.log_path, timeout_seconds=COMMAND_TIMEOUT_SECONDS,
+            command,
+            cwd=cwd,
+            environment=environment,
+            log_path=self.log_path,
+            timeout_seconds=COMMAND_TIMEOUT_SECONDS,
         )
         if rc != 0:
             raise RuntimeError(f"command failed with rc={rc}: {' '.join(command)}")

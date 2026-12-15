@@ -16,20 +16,10 @@ TRANSIENT_DIRS = ("training", "initial_checkpoint", "tensorboard")
 MODEL_DATASET_DIR = Path("scripts/ci/execution/consumer/runtime")
 
 
-def pytest_report_path(output_dir: Path, index: int) -> Path:
-    path = output_dir / "junit" / f"task-{index:02d}.xml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
-
-
 def pytest_command(venv: Venv, spec: PytestSpec, junit: Path) -> list[str]:
     args = shlex.split(os.environ.get("PYTEST_ARGS", "-v --durations=20"))
-    return [
-        str(venv.python), "-m", "pytest", *args,
-        "--continue-on-collection-errors",
-        f"--junitxml={junit}",
-        *spec.paths,
-    ]
+    options = ["--continue-on-collection-errors", f"--junitxml={junit}"]
+    return [str(venv.python), "-m", "pytest", *args, *options, *spec.paths]
 
 
 def _suites(path: Path) -> list[ET.Element]:
@@ -54,9 +44,7 @@ def pytest_evidence(path: Path) -> TaskEvidence:
     def count(key: str) -> int:
         return sum(int(suite.get(key, 0)) for suite in suites)
 
-    return TaskEvidence(
-        *(count(key) for key in ("tests", "failures", "errors", "skipped"))
-    )
+    return TaskEvidence(*(count(key) for key in ("tests", "failures", "errors", "skipped")))
 
 
 def integration_command(
@@ -67,20 +55,16 @@ def integration_command(
     root: Path,
     output_dir: Path,
 ) -> list[str]:
-    return [
-        str(venv.python), str(root / spec.runner_script), "--suite", spec.suite,
-        "--device", job.runtime.device, "--ngpu", str(job.runtime.ranks),
-        "--test_name", spec.case_id, "--skip-install", "--forbid-update-golden",
-        "--output-dir", str(output_dir / "integration"), *spec.runner_args,
-    ]
+    options = ["--suite", spec.suite, "--device", job.runtime.device, "--ngpu", str(job.runtime.ranks)]
+    options += ["--test_name", spec.case_id, "--skip-install", "--forbid-update-golden"]
+    options += ["--output-dir", str(output_dir / "integration"), *spec.runner_args]
+    return [str(venv.python), str(root / spec.runner_script), *options]
 
 
 def integration_environment(venv: Venv, root: Path) -> dict[str, str]:
     env = venv.environment()
     import_root = str(root / MODEL_DATASET_DIR)
-    env["PYTHONPATH"] = os.pathsep.join(
-        value for value in (import_root, env.get("PYTHONPATH")) if value
-    )
+    env["PYTHONPATH"] = os.pathsep.join(value for value in (import_root, env.get("PYTHONPATH")) if value)
     return env
 
 
