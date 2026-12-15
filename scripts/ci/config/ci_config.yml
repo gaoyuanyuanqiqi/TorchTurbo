@@ -35,16 +35,7 @@ venvs:
 
 tests:
   pytest:
-    timeout_minutes: {cpu: 40, npu: 60, gpu: 60}
-    overrides:
-      tests/unit_tests/models/bailing_moe_v3_vl/test_lf_image_parity.py:
-        venv: llamafactory_v0
-      tests/unit_tests/models/bailing_moe_v3_vl/test_lf_integration.py:
-        venv: llamafactory_v0
-      tests/unit_tests/models/bailing_moe_v3_vl/test_lf_text_parity.py:
-        venv: llamafactory_v0
-      tests/unit_tests/models/bailing_moe_v3_vl/test_swift_integration.py:
-        venv: msswift
+    timeout_minutes: 60
     dirs:
       engine:
         - id: pytest-engine

@@ -90,8 +90,7 @@ class PytestJobConfig:
 
 @dataclass(frozen=True)
 class PytestConfig:
-    timeout_minutes: dict[str, int]
-    overrides: dict[str, OverrideConfig] = field(default_factory=dict)
+    timeout_minutes: int
     dirs: dict[str, list[PytestJobConfig]] = field(default_factory=dict)
 
 
@@ -230,7 +229,7 @@ class ConfigReader:
         self,
         config: CiConfig,
         path: str,
-        suite: SuiteConfig | PytestConfig,
+        suite: SuiteConfig,
     ) -> None:
         for device in suite.timeout_minutes:
             self._check(device in DEVICES, f"{path}.timeout_minutes.{device}", "unknown device")
@@ -243,7 +242,8 @@ class ConfigReader:
     def _validate_pytest(self, config: CiConfig) -> None:
         path = "tests.pytest"
         pytest = config.tests.pytest
-        self._validate_suite(config, path, pytest)
+        self._check(pytest.timeout_minutes >= 1, f"{path}.timeout_minutes",
+                    "must be >= 1")
         seen_ids: set[str] = set()
         for directory, jobs in pytest.dirs.items():
             directory_path = f"{path}.dirs.{directory}"

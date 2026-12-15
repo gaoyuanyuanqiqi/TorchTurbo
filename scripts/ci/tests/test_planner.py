@@ -91,6 +91,7 @@ def test_pytest_jobs_expand_static_definitions(
     assert [
         (
             job.id,
+            job.timeout_minutes,
             job.runtime.venv.name,
             job.runtime.ranks,
             job.tasks[0].spec.paths,
@@ -99,18 +100,21 @@ def test_pytest_jobs_expand_static_definitions(
     ] == [
         (
             "pytest-adapters-llamafactory-v0",
+            60,
             "llamafactory_v0",
             1,
             ("tests/unit_tests/adapters/llamafactory_v0",),
         ),
         (
             "pytest-adapters-msswift",
+            60,
             "msswift",
             1,
             ("tests/unit_tests/adapters/msswift",),
         ),
         (
             "pytest-engine",
+            60,
             "default",
             2,
             ("tests/unit_tests/engine",),
@@ -147,37 +151,6 @@ def test_profile_pytest_dirs_select_static_jobs(
         assert [
             job.id for job in plan.jobs if job.kind == "pytest"
         ] == expected
-
-
-def test_pytest_timeout_override(
-    config: CiConfig,
-    facts: CiFacts,
-    pr_plan: ExecutionPlan,
-) -> None:
-    job = next(item for item in pr_plan.jobs if item.kind == "pytest")
-    spec = next(
-        task.spec for task in job.tasks if isinstance(task.spec, PytestSpec)
-    )
-    path = spec.paths[0]
-    override = config.tests.pytest.overrides.get(path, OverrideConfig())
-    pytest_config = replace(
-        config.tests.pytest,
-        overrides={
-            **config.tests.pytest.overrides,
-            path: replace(
-                override,
-                timeout_minutes=job.timeout_minutes + 10,
-            ),
-        },
-    )
-    candidate = replace(
-        config,
-        tests=replace(config.tests, pytest=pytest_config),
-    )
-
-    plan = _build_plan(candidate, facts)
-    planned_job = next(item for item in plan.jobs if item.id == job.id)
-    assert planned_job.timeout_minutes == job.timeout_minutes + 10
 
 
 def test_integration_case_override_selects_venv(

@@ -44,19 +44,12 @@ def test_venv_definitions_use_adapter_requirement_files(config: CiConfig) -> Non
 
 
 def test_tests_declare_pytest_jobs_and_suite_settings(config: CiConfig) -> None:
-    assert config.tests.pytest.timeout_minutes == {
-        "cpu": 40,
-        "npu": 60,
-        "gpu": 60,
-    }
+    assert config.tests.pytest.timeout_minutes == 60
     assert config.tests.integration.timeout_minutes == {
         "cpu": 40,
         "npu": 60,
         "gpu": 60,
     }
-    assert config.tests.pytest.overrides[
-        "tests/unit_tests/models/bailing_moe_v3_vl/test_lf_image_parity.py"
-    ].venv == "llamafactory_v0"
     assert config.tests.integration.overrides == {}
     assert [
         (job.id, job.venv, job.ranks, job.paths)

@@ -49,7 +49,7 @@ def _write_two_image_repo(root: Path) -> Path:
         },
         "venvs": {"default": {"requirements": []}},
         "tests": {
-            "pytest": {"timeout_minutes": {"npu": 60}},
+            "pytest": {"timeout_minutes": 60},
             "integration": {"timeout_minutes": {"npu": 60}},
         },
         "profiles": {

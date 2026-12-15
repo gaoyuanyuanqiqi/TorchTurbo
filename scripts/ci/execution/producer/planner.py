@@ -251,23 +251,19 @@ def _claim_job_id(base: str, seen: set[str], suffix: str) -> str:
     return candidate
 
 
-def _timeout(
+def _integration_timeout(
     config: CiConfig,
-    suite_name: str,
     device: str,
-    override_keys: Iterable[str],
+    case_id: str,
 ) -> int | None:
-    policy = getattr(config.tests, suite_name)
+    policy = config.tests.integration
     timeout = policy.timeout_minutes.get(device)
     if timeout is None:
         return None
-    extra = [
-        override.timeout_minutes
-        for key in override_keys
-        if (override := policy.overrides.get(key)) is not None
-        and override.timeout_minutes is not None
-    ]
-    return max((timeout, *extra))
+    override = policy.overrides.get(case_id)
+    if override is not None and override.timeout_minutes is not None:
+        return max(timeout, override.timeout_minutes)
+    return timeout
 
 
 def _job_plan(
@@ -298,9 +294,14 @@ def _job_plan(
         )
         return None
     if timeout is None:
+        timeout_path = (
+            "tests.pytest.timeout_minutes"
+            if kind == "pytest"
+            else f"tests.integration.timeout_minutes.{device}"
+        )
         issues.append(
             _issue(
-                f"tests.{kind}.timeout_minutes.{device}",
+                timeout_path,
                 f"missing {kind} timeout",
                 "missing-timeout",
             )
@@ -366,12 +367,7 @@ def _pytest_job_plans(
                         PytestSpec(tuple(definition.paths)),
                     ),
                 ),
-                timeout=_timeout(
-                    config,
-                    "pytest",
-                    selection.device,
-                    definition.paths,
-                ),
+                timeout=config.tests.pytest.timeout_minutes,
             )
             if plan is not None:
                 plans.append(plan)
@@ -418,7 +414,7 @@ def _integration_job_plans(
                         ),
                     ),
                 ),
-                timeout=_timeout(config, "integration", case.device, (case.case_id,)),
+                timeout=_integration_timeout(config, case.device, case.case_id),
             )
             if plan is not None:
                 plans.append(plan)

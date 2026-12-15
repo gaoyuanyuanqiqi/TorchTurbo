@@ -59,7 +59,7 @@ def _config() -> dict:
             },
         },
         "tests": {
-            "pytest": {"timeout_minutes": {"cpu": 40}},
+            "pytest": {"timeout_minutes": 40},
             "integration": {"timeout_minutes": {"cpu": 40}},
         },
         "profiles": {
