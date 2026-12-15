@@ -129,7 +129,7 @@ def _run_plan(args: argparse.Namespace) -> int:
     write_json_output(args.output, output.to_dict(), emit_stdout=False)
     if plan is None:
         return 1
-    append_github_output(github_outputs(plan, config))
+    append_github_output(github_outputs(plan))
     if not (args.output or os.environ.get("GITHUB_OUTPUT")):
         print(canonical_json(plan.to_dict()))
     return 0
@@ -228,7 +228,10 @@ def _run_image_promote(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     """Dispatch one CI command."""
-    args, rest = _parser().parse_known_args(argv)
+    parser = _parser()
+    args, rest = parser.parse_known_args(argv)
+    if rest and args.command not in {"execute", "gate"}:
+        parser.error(f"unrecognized arguments: {' '.join(rest)}")
     if args.command == "classify":
         return _run_classify(args)
     if args.command == "plan":

@@ -84,38 +84,46 @@ class PlannerOutput(Contract):
 
 def plan_digest(plan: ExecutionPlan) -> str:
     """Return the digest that must match ``plan.plan_id``."""
-    return content_digest({
-        key: value for key, value in plan.to_dict().items()
-        if key != "plan_id"
-    })
+    return content_digest({key: value for key, value in plan.to_dict().items() if key != "plan_id"})
 
 
 def _validate_plan(plan: ExecutionPlan) -> None:
     expected = plan_digest(plan)
     if plan.plan_id != expected:
         _fail("plan.plan_id", f"does not match contents; expected {expected}")
+    job_ids: set[str] = set()
     for index, job in enumerate(plan.jobs):
+        if not job.id.strip():
+            _fail(f"plan.jobs[{index}].id", "must not be empty")
+        if job.id in job_ids:
+            _fail(f"plan.jobs[{index}].id", f"duplicates {job.id!r}")
+        job_ids.add(job.id)
         if job.kind not in JOB_KINDS:
             _fail(f"plan.jobs[{index}].kind", f"has unknown kind {job.kind!r}")
         if job.timeout_minutes < 1:
             _fail(f"plan.jobs[{index}].timeout_minutes", "must be >= 1")
         if job.runtime.device not in DEVICES:
-            _fail(f"plan.jobs[{index}].runtime.device",
-                  f"has unknown device {job.runtime.device!r}")
+            _fail(f"plan.jobs[{index}].runtime.device", f"has unknown device {job.runtime.device!r}")
         if job.runtime.image.target != job.runtime.target:
-            _fail(f"plan.jobs[{index}].runtime.image.target",
-                  "must match runtime target")
+            _fail(f"plan.jobs[{index}].runtime.image.target", "must match runtime target")
+        if not job.tasks:
+            _fail(f"plan.jobs[{index}].tasks", "must not be empty")
         expected_spec = PytestSpec if job.kind == "pytest" else IntegrationSpec
+        task_ids: set[str] = set()
         for task_index, task in enumerate(job.tasks):
-            path = f"plan.jobs[{index}].tasks[{task_index}].spec"
+            path = f"plan.jobs[{index}].tasks[{task_index}]"
+            if not task.id.strip():
+                _fail(f"{path}.id", "must not be empty")
+            if task.id in task_ids:
+                _fail(f"{path}.id", f"duplicates {task.id!r}")
+            task_ids.add(task.id)
             if not isinstance(task.spec, expected_spec):
-                _fail(path, f"does not match {job.kind} kind")
+                _fail(f"{path}.spec", f"does not match {job.kind} kind")
 
 
 def _validate_output(output: PlannerOutput) -> None:
     if output.schema_version != SCHEMA_VERSION:
-        _fail("planner_output.schema_version",
-              f"is {output.schema_version}, expected {SCHEMA_VERSION}")
+        _fail("planner_output.schema_version", f"is {output.schema_version}, expected {SCHEMA_VERSION}")
     if output.status not in PLANNER_OUTPUT_STATUSES:
         _fail("planner_output.status", f"has unknown status {output.status!r}")
     if output.status == "ready" and (output.plan is None or output.errors):
