@@ -94,7 +94,7 @@ jobs:
           overwrite: true
 
   cpu:
-    name: CPU / ${{ matrix.display_name }}
+    name: ${{ matrix.display_name }}
     needs: plan
     if: |
       always() && needs.plan.result == 'success' &&
@@ -143,7 +143,7 @@ jobs:
           overwrite: true
 
   accelerator:
-    name: Accelerator / ${{ matrix.display_name }}
+    name: ${{ matrix.display_name }}
     needs: plan
     if: |
       always() && needs.plan.result == 'success' &&

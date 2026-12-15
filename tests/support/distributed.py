@@ -6,7 +6,7 @@ import time
 
 import torch.distributed as dist
 
-_GLOO_SHUTDOWN_GRACE_SECONDS = 0.3
+_GLOO_SHUTDOWN_GRACE_SECONDS = 0.2
 
 
 def destroy_process_group() -> None:
