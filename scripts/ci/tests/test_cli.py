@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from ci import cli
 from ci.contracts.base import DiagnosticError
 
@@ -30,9 +29,11 @@ def test_unified_cli_help_lists_commands(capsys) -> None:
 
 
 def test_image_bindings_parse_as_id_to_digest_ref() -> None:
-    assert cli._parse_image_bindings([
-        "npu-a3-cann90=registry/image@sha256:abc",
-    ]) == {
+    assert cli._parse_image_bindings(
+        [
+            "npu-a3-cann90=registry/image@sha256:abc",
+        ]
+    ) == {
         "npu-a3-cann90": "registry/image@sha256:abc",
     }
 
@@ -41,6 +42,63 @@ def test_invalid_image_binding_fails() -> None:
     with pytest.raises(DiagnosticError, match="IMAGE_ID=DIGEST_REF") as error:
         cli._parse_image_bindings(["npu-a3-cann90"])
     assert error.value.issues[0].code == "invalid-image-binding"
+
+
+def test_image_build_resolves_dockerfile_selector(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    from ci.contracts.image_contract import ImageBuildResult, ResolvedImage
+    from ci.execution.producer.config import load_config
+    from ci.image import build_image
+
+    spec = load_config(Path(__file__).resolve().parents[3]).image_specs["npu-a3-cann90"]
+    image = ResolvedImage(
+        spec.image_id,
+        spec.target,
+        "container",
+        f"{spec.repository}@sha256:{'a' * 64}",
+    )
+    result = ImageBuildResult(image, spec.content_hash, built=False)
+    selected = []
+
+    def reuse(selected_spec, root, **kwargs):
+        selected.append(selected_spec)
+        return result
+
+    monkeypatch.setattr(build_image, "get_or_build_image", reuse)
+    github_output = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(github_output))
+
+    assert (
+        cli.main(
+            [
+                "image",
+                "build",
+                "--dockerfile",
+                "./docker/npu/Dockerfile_aarch64",
+                "--output",
+                str(tmp_path / "image-result.json"),
+            ]
+        )
+        == 0
+    )
+    assert selected[0].image_id == "npu-a3-cann90"
+    assert "image_id=npu-a3-cann90" in github_output.read_text(encoding="utf-8")
+
+    assert (
+        cli.main(
+            [
+                "image",
+                "build",
+                "--dockerfile",
+                "docker/npu/missing",
+            ]
+        )
+        == 2
+    )
+    assert "unknown Dockerfile" in capsys.readouterr().err
 
 
 def test_plan_cli_reports_internal_errors(
@@ -61,8 +119,10 @@ def test_plan_cli_reports_internal_errors(
     payload = json.loads(output.read_text(encoding="utf-8"))
     assert payload["status"] == "failed"
     assert payload["plan"] is None
-    assert payload["errors"] == [{
-        "code": "plan-failed",
-        "location": "plan",
-        "message": "internal boom",
-    }]
+    assert payload["errors"] == [
+        {
+            "code": "plan-failed",
+            "location": "plan",
+            "message": "internal boom",
+        }
+    ]

@@ -54,7 +54,9 @@ def _parser() -> argparse.ArgumentParser:
     _common(image_plan)
 
     image_build = image_commands.add_parser("build", help="Build or reuse an image.")
-    image_build.add_argument("--image", required=True)
+    selector = image_build.add_mutually_exclusive_group(required=True)
+    selector.add_argument("--image")
+    selector.add_argument("--dockerfile")
     image_build.add_argument("--max-jobs", default="auto")
     image_build.add_argument("--force", action="store_true")
     _common(image_build)
@@ -180,11 +182,25 @@ def _run_image_plan(args: argparse.Namespace) -> int:
 def _run_image_build(args: argparse.Namespace) -> int:
     from .execution.producer.config import load_config
     from .image.build_image import get_or_build_image
+    from .tools.changed_files import normalize_repo_path
 
     root = repository_root()
-    spec = load_config(root).image_specs.get(args.image)
-    if spec is None:
-        raise ValueError(f"unknown image ID: {args.image!r}")
+    specs = load_config(root).image_specs
+    if args.image is not None:
+        spec = specs.get(args.image)
+        if spec is None:
+            raise ValueError(f"unknown image ID: {args.image!r}")
+    else:
+        dockerfile = normalize_repo_path(args.dockerfile)
+        spec = next(
+            (item for item in specs.values() if item.dockerfile == dockerfile),
+            None,
+        )
+        if spec is None:
+            raise ValueError(
+                f"unknown Dockerfile: {dockerfile!r}; expected a configured "
+                "platforms.*.images.*.build.dockerfile"
+            )
     result = get_or_build_image(
         spec,
         root,

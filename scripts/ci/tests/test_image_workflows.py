@@ -152,6 +152,9 @@ def test_image_build_result_feeds_candidate_tests(repo_root: Path) -> None:
     test_pipeline = _workflow(repo_root, "ci-test-pipeline.yml")
 
     assert set(pipeline["jobs"]) == {"build", "tests", "promote"}
+    assert pipeline["jobs"]["build"]["outputs"]["image_id"] == (
+        "${{ steps.image.outputs.image_id }}"
+    )
     assert pipeline["jobs"]["build"]["outputs"]["digest"] == (
         "${{ steps.image.outputs.digest }}"
     )
@@ -160,7 +163,9 @@ def test_image_build_result_feeds_candidate_tests(repo_root: Path) -> None:
         for step in pipeline["jobs"]["build"]["steps"]
         if step.get("name") == "Upload image result"
     )
-    assert upload["with"]["name"] == "ci-image-result-${{ inputs.image_id }}"
+    assert upload["with"]["name"] == (
+        "ci-image-result-${{ steps.image.outputs.image_id }}"
+    )
     assert upload["with"]["path"] == "${{ runner.temp }}/image-result.json"
     assert upload["with"]["if-no-files-found"] == "error"
 
@@ -170,9 +175,11 @@ def test_image_build_result_feeds_candidate_tests(repo_root: Path) -> None:
     assert tests["uses"] == "./.github/workflows/ci-test-pipeline.yml"
     assert tests["with"] == {
         "checkout_ref": "${{ inputs.checkout_ref }}",
-        "image_filter": "${{ inputs.image_id }}",
-        "image_results_pattern": "ci-image-result-${{ inputs.image_id }}",
-        "artifact_prefix": "image-${{ inputs.image_id }}",
+        "image_filter": "${{ needs.build.outputs.image_id }}",
+        "image_results_pattern": (
+            "ci-image-result-${{ needs.build.outputs.image_id }}"
+        ),
+        "artifact_prefix": "image-${{ needs.build.outputs.image_id }}",
     }
 
     inputs = test_pipeline[True]["workflow_call"]["inputs"]
@@ -200,15 +207,15 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     assert pipeline["jobs"]["build"]["runs-on"] == (
         "${{ vars.CI_IMAGE_RUNNER || 'ubuntu-22.04-arm' }}"
     )
-    assert set(manual) == {"image_id", "force"}
-    assert manual["image_id"]["required"] is True
+    assert set(manual) == {"dockerfile", "force"}
+    assert manual["dockerfile"]["required"] is True
     assert manual["force"]["default"] is False
     assert "runner" not in inputs
     assert "target" not in inputs
     assert inputs["force"]["default"] is False
     assert "use_cache" not in inputs
     assert pipeline["jobs"]["build"]["concurrency"]["group"] == (
-        "ci-image-build-${{ inputs.image_id }}-"
+        "ci-image-build-${{ inputs.image_id || inputs.dockerfile }}-"
         "${{ inputs.checkout_ref || github.sha }}"
     )
     candidate_with = image_pr["jobs"]["candidate-tests"]["with"]
@@ -222,7 +229,10 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
         for step in pipeline["jobs"]["build"]["steps"]
         if step.get("name") == "Build or reuse"
     )
+    assert build["env"]["DOCKERFILE"] == "${{ inputs.dockerfile }}"
     assert build["env"]["MAX_JOBS"] == "${{ inputs.max_jobs || 'auto' }}"
+    assert 'args+=(--dockerfile "$DOCKERFILE")' in build["run"]
+    assert 'args+=(--image "$IMAGE_ID")' in build["run"]
     assert all(
         step.get("name") != "Promote manual image"
         for step in pipeline["jobs"]["build"]["steps"]
@@ -232,7 +242,7 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     assert promote["if"] == "github.event_name == 'workflow_dispatch'"
     assert promote["uses"] == "./.github/workflows/ci-image-promote.yml"
     assert promote["with"] == {
-        "image_id": "${{ inputs.image_id }}",
+        "image_id": "${{ needs.build.outputs.image_id }}",
         "digest": "${{ needs.build.outputs.digest }}",
     }
     assert promote["secrets"] == {
@@ -245,9 +255,7 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
         if step.get("uses") == "actions/checkout@v4"
     ]
     assert len(checkouts) == 1
-    assert checkouts[0]["with"]["ref"] == (
-        "${{ inputs.checkout_ref || github.sha }}"
-    )
+    assert checkouts[0]["with"]["ref"] == ("${{ inputs.checkout_ref || github.sha }}")
     assert "args+=(--force)" in build["run"]
 
 
