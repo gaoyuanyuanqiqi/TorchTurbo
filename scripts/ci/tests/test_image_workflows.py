@@ -151,7 +151,10 @@ def test_image_build_result_feeds_candidate_tests(repo_root: Path) -> None:
     pipeline = _workflow(repo_root, "ci-image-pipeline.yml")
     test_pipeline = _workflow(repo_root, "ci-test-pipeline.yml")
 
-    assert set(pipeline["jobs"]) == {"build"}
+    assert set(pipeline["jobs"]) == {"build", "tests", "promote"}
+    assert pipeline["jobs"]["build"]["outputs"]["digest"] == (
+        "${{ steps.image.outputs.digest }}"
+    )
     upload = next(
         step
         for step in pipeline["jobs"]["build"]["steps"]
@@ -160,6 +163,17 @@ def test_image_build_result_feeds_candidate_tests(repo_root: Path) -> None:
     assert upload["with"]["name"] == "ci-image-result-${{ inputs.image_id }}"
     assert upload["with"]["path"] == "${{ runner.temp }}/image-result.json"
     assert upload["with"]["if-no-files-found"] == "error"
+
+    tests = pipeline["jobs"]["tests"]
+    assert tests["needs"] == "build"
+    assert tests["if"] == "github.event_name == 'workflow_dispatch'"
+    assert tests["uses"] == "./.github/workflows/ci-test-pipeline.yml"
+    assert tests["with"] == {
+        "checkout_ref": "${{ inputs.checkout_ref }}",
+        "image_filter": "${{ inputs.image_id }}",
+        "image_results_pattern": "ci-image-result-${{ inputs.image_id }}",
+        "artifact_prefix": "image-${{ inputs.image_id }}",
+    }
 
     inputs = test_pipeline[True]["workflow_call"]["inputs"]
     assert "image_binding" not in inputs
@@ -181,14 +195,22 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
     pipeline = _workflow(repo_root, "ci-image-pipeline.yml")
     image_pr = _workflow(repo_root, "ci-image-pr.yml")
     inputs = pipeline[True]["workflow_call"]["inputs"]
+    manual = pipeline[True]["workflow_dispatch"]["inputs"]
 
     assert pipeline["jobs"]["build"]["runs-on"] == (
         "${{ vars.CI_IMAGE_RUNNER || 'ubuntu-22.04-arm' }}"
     )
+    assert set(manual) == {"image_id", "force"}
+    assert manual["image_id"]["required"] is True
+    assert manual["force"]["default"] is False
     assert "runner" not in inputs
     assert "target" not in inputs
     assert inputs["force"]["default"] is False
     assert "use_cache" not in inputs
+    assert pipeline["jobs"]["build"]["concurrency"]["group"] == (
+        "ci-image-build-${{ inputs.image_id }}-"
+        "${{ inputs.checkout_ref || github.sha }}"
+    )
     candidate_with = image_pr["jobs"]["candidate-tests"]["with"]
     assert candidate_with["target_filter"] == (
         "${{ needs.dispatch.outputs.test_targets }}"
@@ -200,22 +222,43 @@ def test_image_pipeline_uses_only_the_image_runner_override(repo_root: Path) -> 
         for step in pipeline["jobs"]["build"]["steps"]
         if step.get("name") == "Build or reuse"
     )
+    assert build["env"]["MAX_JOBS"] == "${{ inputs.max_jobs || 'auto' }}"
+    assert all(
+        step.get("name") != "Promote manual image"
+        for step in pipeline["jobs"]["build"]["steps"]
+    )
+    promote = pipeline["jobs"]["promote"]
+    assert promote["needs"] == ["build", "tests"]
+    assert promote["if"] == "github.event_name == 'workflow_dispatch'"
+    assert promote["uses"] == "./.github/workflows/ci-image-promote.yml"
+    assert promote["with"] == {
+        "image_id": "${{ inputs.image_id }}",
+        "digest": "${{ needs.build.outputs.digest }}",
+    }
+    assert promote["secrets"] == {
+        "SWR_USERNAME": "${{ secrets.SWR_USERNAME }}",
+        "SWR_PASSWORD": "${{ secrets.SWR_PASSWORD }}",
+    }
     checkouts = [
         step
         for step in pipeline["jobs"]["build"]["steps"]
         if step.get("uses") == "actions/checkout@v4"
     ]
     assert len(checkouts) == 1
-    assert checkouts[0]["with"]["ref"] == "${{ inputs.checkout_ref }}"
+    assert checkouts[0]["with"]["ref"] == (
+        "${{ inputs.checkout_ref || github.sha }}"
+    )
     assert "args+=(--force)" in build["run"]
 
 
 def test_image_promote_is_a_lightweight_manual_workflow(repo_root: Path) -> None:
     document = _workflow(repo_root, "ci-image-promote.yml")
-    trigger = _triggers(document)["workflow_dispatch"]
+    triggers = _triggers(document)
+    trigger = triggers["workflow_dispatch"]
     runs = _run_text(document)
 
     assert set(trigger["inputs"]) == {"image_id", "digest"}
+    assert set(triggers["workflow_call"]["inputs"]) == {"image_id", "digest"}
     assert "python3 -m ci image promote" in runs
     assert "python3 -m ci image build" not in runs
     assert document["jobs"]["promote"]["timeout-minutes"] == 15

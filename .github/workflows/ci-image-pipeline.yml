@@ -22,6 +22,15 @@ on:
         required: true
       SWR_PASSWORD:
         required: true
+  workflow_dispatch:
+    inputs:
+      image_id:
+        required: true
+        type: string
+      force:
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -33,14 +42,16 @@ jobs:
     name: Build or reuse ${{ inputs.image_id }}
     runs-on: ${{ vars.CI_IMAGE_RUNNER || 'ubuntu-22.04-arm' }}
     timeout-minutes: 350
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     concurrency:
-      group: ci-image-build-${{ inputs.image_id }}-${{ inputs.checkout_ref }}
+      group: ci-image-build-${{ inputs.image_id }}-${{ inputs.checkout_ref || github.sha }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ inputs.checkout_ref }}
+          ref: ${{ inputs.checkout_ref || github.sha }}
           allow-unsafe-pr-checkout: ${{ startsWith(inputs.checkout_ref, 'refs/pull/') }}
           persist-credentials: false
 
@@ -61,7 +72,7 @@ jobs:
         id: image
         env:
           IMAGE_ID: ${{ inputs.image_id }}
-          MAX_JOBS: ${{ inputs.max_jobs }}
+          MAX_JOBS: ${{ inputs.max_jobs || 'auto' }}
           FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
@@ -95,3 +106,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true
+
+  tests:
+    name: Candidate tests ${{ inputs.image_id }}
+    needs: build
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/ci-test-pipeline.yml
+    with:
+      checkout_ref: ${{ inputs.checkout_ref }}
+      image_filter: ${{ inputs.image_id }}
+      image_results_pattern: ci-image-result-${{ inputs.image_id }}
+      artifact_prefix: image-${{ inputs.image_id }}
+
+  promote:
+    name: Promote ${{ inputs.image_id }}
+    needs: [build, tests]
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/ci-image-promote.yml
+    with:
+      image_id: ${{ inputs.image_id }}
+      digest: ${{ needs.build.outputs.digest }}
+    secrets:
+      SWR_USERNAME: ${{ secrets.SWR_USERNAME }}
+      SWR_PASSWORD: ${{ secrets.SWR_PASSWORD }}
