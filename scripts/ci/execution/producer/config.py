@@ -71,8 +71,23 @@ class PytestConfig:
 
 
 @dataclass(frozen=True)
+class IntegrationCaseConfig:
+    suite: str
+    case_id: str
+    model_type: str
+    framework: str
+    device: str
+    ranks: int
+
+    @property
+    def selector(self) -> str:
+        return f"{self.suite}/{self.case_id}"
+
+
+@dataclass(frozen=True)
 class IntegrationConfig:
     timeout_minutes: dict[str, int]
+    cases: list[IntegrationCaseConfig] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -261,7 +276,25 @@ class ConfigReader:
                     "must not contain duplicate values",
                 )
 
+        seen_cases: set[str] = set()
+        for index, case in enumerate(config.tests.integration.cases):
+            where = f"tests.integration.cases[{index}]"
+            self._check(
+                all(value.strip() for value in (case.suite, case.case_id, case.model_type, case.framework)),
+                where,
+                "case fields must not be empty",
+            )
+            self._check(case.selector not in seen_cases, where, f"duplicate integration case {case.selector!r}")
+            seen_cases.add(case.selector)
+            self._check(
+                case.device in DEVICES,
+                f"{where}.device",
+                f"unknown device {case.device!r}",
+            )
+            self._check(case.ranks >= 1, f"{where}.ranks", "must be >= 1")
+
     def _validate_profiles(self, config: CiConfig) -> None:
+        known_cases = {case.selector for case in config.tests.integration.cases}
         for name in PROFILE_NAMES:
             self._check(name in config.profiles, "profiles", f"missing {name!r}")
 
@@ -291,11 +324,10 @@ class ConfigReader:
                     )
                 self._validate_selection(selection.integration_cases, f"{where}.integration_cases")
                 for case_id in selection.integration_cases or ():
-                    suite, separator, case = case_id.partition("/")
                     self._check(
-                        case_id == "all" or bool(suite and separator and case),
+                        case_id == "all" or case_id in known_cases,
                         f"{where}.integration_cases",
-                        f"invalid integration case selector {case_id!r}",
+                        f"unknown integration case {case_id!r}",
                     )
 
     def _validate_selection(self, values: list[str] | None, path: str) -> None:

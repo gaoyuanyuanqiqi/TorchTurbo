@@ -275,3 +275,13 @@ def test_split_reference_supports_registry_ports() -> None:
     )
     with pytest.raises(ImageError, match="explicit tag"):
         split_reference("registry.example/team/image")
+
+
+def test_profile_rejects_unknown_integration_case(tmp_path: Path) -> None:
+    config = _write_repo(tmp_path)
+    document = yaml.safe_load(config.read_text(encoding="utf-8"))
+    document["profiles"]["pull_request"][0]["integration_cases"] = ["missing/case"]
+    config.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+
+    with pytest.raises(DiagnosticError, match="unknown integration case"):
+        load_config(tmp_path)

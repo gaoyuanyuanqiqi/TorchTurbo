@@ -17,10 +17,6 @@ from ci.execution.producer.config import (  # noqa: E402
     bind_image_refs,
     load_config,
 )
-from ci.execution.producer.facts import (  # noqa: E402
-    CiFacts,
-    load_facts,
-)
 from ci.execution.producer.planner import (  # noqa: E402
     PlanOptions,
     build_plan,
@@ -44,11 +40,6 @@ def config() -> CiConfig:
 
 
 @pytest.fixture(scope="session")
-def facts() -> CiFacts:
-    return load_facts(ROOT)
-
-
-@pytest.fixture(scope="session")
 def pr_profile(config: CiConfig) -> list[ProfileSelection]:
     return config.profiles["pull_request"]
 
@@ -59,10 +50,10 @@ def nightly_profile(config: CiConfig) -> list[ProfileSelection]:
 
 
 @pytest.fixture(scope="session")
-def pr_plan(config: CiConfig, facts: CiFacts):
-    return build_plan(config, facts, PlanOptions(ci_type="pull_request"))
+def pr_plan(config: CiConfig):
+    return build_plan(config, PlanOptions(ci_type="pull_request"))
 
 
 @pytest.fixture(scope="session")
-def nightly_plan(config: CiConfig, facts: CiFacts):
-    return build_plan(config, facts, PlanOptions(ci_type="nightly"))
+def nightly_plan(config: CiConfig):
+    return build_plan(config, PlanOptions(ci_type="nightly"))

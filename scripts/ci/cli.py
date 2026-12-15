@@ -35,17 +35,13 @@ def _parser() -> argparse.ArgumentParser:
 
     plan = commands.add_parser("plan", help="Build an execution plan.")
     plan.add_argument("--ci-type", choices=PROFILE_NAMES, default="pull_request")
-    plan.add_argument(
-        "--image-binding", action="append", default=[], metavar="IMAGE_ID=DIGEST_REF"
-    )
+    plan.add_argument("--image-binding", action="append", default=[], metavar="IMAGE_ID=DIGEST_REF")
     plan.add_argument("--image-filter", default="")
     plan.add_argument("--target-filter", default="")
     _common(plan)
 
     commands.add_parser("execute", help="Execute one planned job.", add_help=False)
-    commands.add_parser(
-        "gate", help="Evaluate a plan and its job results.", add_help=False
-    )
+    commands.add_parser("gate", help="Evaluate a plan and its job results.", add_help=False)
 
     image = commands.add_parser("image", help="Manage runtime images.")
     image_commands = image.add_subparsers(dest="image_command", required=True)
@@ -83,10 +79,7 @@ def _parse_image_bindings(values: list[str]) -> dict[str, str]:
                     Diagnostic(
                         code="invalid-image-binding",
                         location="image_binding",
-                        message=(
-                            f"bad --image-binding {value!r}; "
-                            "expected IMAGE_ID=DIGEST_REF"
-                        ),
+                        message=(f"bad --image-binding {value!r}; " "expected IMAGE_ID=DIGEST_REF"),
                     )
                 ]
             )
@@ -108,7 +101,6 @@ def _run_classify(args: argparse.Namespace) -> int:
 
 def _run_plan(args: argparse.Namespace) -> int:
     from .execution.producer.config import load_config
-    from .execution.producer.facts import load_facts
     from .execution.producer.matrix import github_outputs
     from .execution.producer.planner import (
         PlanOptions,
@@ -126,8 +118,7 @@ def _run_plan(args: argparse.Namespace) -> int:
             image_bindings=_parse_image_bindings(args.image_binding),
         )
         config = load_config(root)
-        facts = load_facts(root)
-        plan = build_plan(config, facts, options)
+        plan = build_plan(config, options)
     except Exception as exc:  # noqa: BLE001 - CLI reports unexpected failures
         print(f"::error::{exc}", file=sys.stderr)
         errors = (
@@ -170,9 +161,7 @@ def _run_image_plan(args: argparse.Namespace) -> int:
             "image_jobs": json.dumps(matrix, separators=(",", ":")),
             "image_count": len(specs),
             "images": ",".join(spec.image_id for spec in specs),
-            "change_scope": (
-                "image_with_code" if has_code_changes(changed) else "image_only"
-            ),
+            "change_scope": ("image_with_code" if has_code_changes(changed) else "image_only"),
         }
     )
     return 0
@@ -197,8 +186,7 @@ def _run_image_build(args: argparse.Namespace) -> int:
         )
         if spec is None:
             raise ValueError(
-                f"unknown Dockerfile: {dockerfile!r}; expected a configured "
-                "platforms.*.images.*.build.dockerfile"
+                f"unknown Dockerfile: {dockerfile!r}; expected a configured " "platforms.*.images.*.build.dockerfile"
             )
     result = get_or_build_image(
         spec,

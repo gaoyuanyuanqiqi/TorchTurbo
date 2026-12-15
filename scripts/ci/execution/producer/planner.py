@@ -1,4 +1,4 @@
-"""Compile CI configuration and test facts into an execution plan."""
+"""Compile CI configuration into an execution plan."""
 
 from __future__ import annotations
 
@@ -21,8 +21,7 @@ from ...contracts.planner_contract import (
 from ...image.build_image import resolve_image
 from ...image.image_config import RuntimeImage
 from ...image.registry import RegistryError
-from .config import FRAMEWORK_VENVS, CiConfig, PytestJobConfig
-from .facts import CiFacts, IntegrationFact
+from .config import FRAMEWORK_VENVS, CiConfig, IntegrationCaseConfig, PytestJobConfig
 
 _DIGEST_REF = re.compile(r"[^@]+@sha256:[0-9a-f]{64}\Z")
 
@@ -49,7 +48,7 @@ class _Selection:
     image: RuntimeImage
     device: str
     pytest: tuple[PytestJobConfig, ...]
-    integration: tuple[IntegrationFact, ...]
+    integration: tuple[IntegrationCaseConfig, ...]
 
 
 @dataclass(frozen=True)
@@ -86,7 +85,6 @@ def _resolve_venv_name(
 
 def _select_profile(
     config: CiConfig,
-    facts: CiFacts,
     options: PlanOptions,
 ) -> tuple[tuple[_Selection, ...], tuple[Diagnostic, ...]]:
     profile_name = options.ci_type
@@ -102,7 +100,7 @@ def _select_profile(
     selections: list[_Selection] = []
     issues: list[Diagnostic] = []
     matched_targets: set[str] = set()
-    known_cases = {f"{case.suite}/{case.case_id}" for case in facts.integration}
+    integration_definitions = config.tests.integration.cases
     for index, entry in enumerate(config.profiles[profile_name]):
         if options.image_filter and entry.image != options.image_filter:
             continue
@@ -132,36 +130,25 @@ def _select_profile(
                 continue
             pytest_selections.extend(jobs)
         selected_cases = tuple(
-            case
-            for case in facts.integration
-            if "all" in integration_cases or f"{case.suite}/{case.case_id}" in integration_cases
+            case for case in integration_definitions if "all" in integration_cases or case.selector in integration_cases
         )
-        integration_facts = tuple(case for case in selected_cases if case.device == device)
+        integration_selections = tuple(case for case in selected_cases if case.device == device)
         issues.extend(
             _issue(
-                f"{where}.integration_cases.{case.suite}/{case.case_id}",
+                f"{where}.integration_cases.{case.selector}",
                 f"case device {case.device!r} does not match {image.target!r}",
                 "integration-device-mismatch",
             )
             for case in selected_cases
             if case.device != device and "all" not in integration_cases
         )
-        issues.extend(
-            _issue(
-                f"{where}.integration_cases.{case_id}",
-                f"unknown integration case {case_id!r}",
-                "unknown-case",
-            )
-            for case_id in integration_cases
-            if case_id != "all" and case_id not in known_cases
-        )
         selection = _Selection(
             image,
             device,
             tuple(pytest_selections),
-            integration_facts,
+            integration_selections,
         )
-        if pytest_selections or integration_facts:
+        if pytest_selections or integration_selections:
             selections.append(selection)
     unknown = sorted(targets - matched_targets)
     if unknown:
@@ -397,10 +384,9 @@ def _integration_job_plans(
 
 def _build_jobs(
     config: CiConfig,
-    facts: CiFacts,
     options: PlanOptions,
 ) -> tuple[tuple[Job, ...], tuple[Diagnostic, ...]]:
-    selections, issues = _select_profile(config, facts, options)
+    selections, issues = _select_profile(config, options)
     if issues:
         return (), issues
 
@@ -425,10 +411,9 @@ def _build_jobs(
 
 def build_plan(
     config: CiConfig,
-    facts: CiFacts,
     options: PlanOptions,
 ) -> ExecutionPlan:
-    jobs, issues = _build_jobs(config, facts, options)
+    jobs, issues = _build_jobs(config, options)
     if issues:
         raise DiagnosticError(issues)
     plan = ExecutionPlan(plan_id="", ci_type=options.ci_type, jobs=jobs)

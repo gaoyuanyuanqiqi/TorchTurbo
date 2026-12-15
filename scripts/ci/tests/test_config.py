@@ -39,11 +39,22 @@ def test_venv_definitions_use_adapter_requirement_files(config: CiConfig) -> Non
 
 def test_tests_declare_pytest_jobs_and_suite_settings(config: CiConfig) -> None:
     assert config.tests.pytest.timeout_minutes == 60
-    assert config.tests.integration.timeout_minutes == {
+    integration = config.tests.integration
+    assert integration.timeout_minutes == {
         "cpu": 40,
         "npu": 60,
         "gpu": 60,
     }
+    assert [case.selector for case in integration.cases] == [
+        "base_suite/bailing_v3/sft_16npu",
+        "base_suite/qwen3_5_moe/sft_2npu",
+        "base_suite/qwen3_5_moe/sft_2cpu",
+    ]
+    assert [(case.framework, case.device, case.ranks) for case in integration.cases] == [
+        ("swift", "npu", 16),
+        ("llamafactory", "npu", 2),
+        ("swift", "cpu", 2),
+    ]
     assert [(job.id, job.venv, job.ranks, job.paths) for job in config.tests.pytest.dirs["engine"]] == [
         ("pytest-engine", "default", 2, ["tests/unit_tests/engine"])
     ]

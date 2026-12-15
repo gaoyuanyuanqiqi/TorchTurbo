@@ -17,7 +17,6 @@ from ci.execution.producer import planner
 from ci.execution.producer.config import (
     CiConfig,
 )
-from ci.execution.producer.facts import CiFacts
 from ci.execution.producer.matrix import matrix_outputs
 from ci.execution.producer.planner import (
     PlanOptions,
@@ -30,17 +29,12 @@ from ci.image.registry import RegistryError
 REF = "registry.example/team/image@sha256:" + "b" * 64
 
 
-def _build_plan(config, facts, ci_type="pull_request", **options):
-    return build_plan(
-        config,
-        facts,
-        PlanOptions(ci_type=ci_type, **options),
-    )
+def _build_plan(config, ci_type="pull_request", **options):
+    return build_plan(config, PlanOptions(ci_type=ci_type, **options))
 
 
 def test_pull_request_profile(
     config: CiConfig,
-    facts: CiFacts,
     pr_plan: ExecutionPlan,
 ) -> None:
     assert Counter(job.kind for job in pr_plan.jobs) == {
@@ -111,7 +105,6 @@ def test_pytest_jobs_expand_static_definitions(
 
 def test_profile_pytest_dirs_select_static_jobs(
     config: CiConfig,
-    facts: CiFacts,
 ) -> None:
     profile = config.profiles["pull_request"]
     for pytest_dirs, expected in (
@@ -134,11 +127,11 @@ def test_profile_pytest_dirs_select_static_jobs(
                 ],
             },
         )
-        plan = _build_plan(candidate, facts)
+        plan = _build_plan(candidate)
         assert [job.id for job in plan.jobs if job.kind == "pytest"] == expected
 
 
-def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
+def test_venv_resolution_order(config: CiConfig) -> None:
     assert (
         _resolve_venv_name(
             config,
@@ -172,7 +165,7 @@ def test_venv_resolution_order(config: CiConfig, facts: CiFacts) -> None:
         == "default"
     )
 
-    case = next(item for item in facts.integration if item.case_id == "qwen3_5_moe/sft_2npu")
+    case = next(item for item in config.tests.integration.cases if item.case_id == "qwen3_5_moe/sft_2npu")
     assert (
         _resolve_venv_name(
             config,
@@ -198,7 +191,6 @@ def test_cli_rejects_unknown_ci_type(capsys) -> None:
 
 def test_nightly_profile(
     config: CiConfig,
-    facts: CiFacts,
     nightly_plan: ExecutionPlan,
 ) -> None:
     assert Counter(job.kind for job in nightly_plan.jobs) == {
@@ -222,24 +214,21 @@ def test_nightly_profile(
 
 def test_target_filter_slices_profile(
     config: CiConfig,
-    facts: CiFacts,
 ) -> None:
-    cpu = _build_plan(config, facts, target_filter="cpu")
+    cpu = _build_plan(config, target_filter="cpu")
     assert {job.runtime.device for job in cpu.jobs} == {"cpu"}
     assert all(job.runtime.image.image_id == "cpu-default" for job in cpu.jobs)
-    npu = _build_plan(config, facts, target_filter="npu-a3")
+    npu = _build_plan(config, target_filter="npu-a3")
     assert {job.runtime.device for job in npu.jobs} == {"npu"}
     assert all(job.runtime.image.image_id == "npu-a3-cann90" for job in npu.jobs)
 
 
 def test_internal_scope_selects_images_and_targets(
     config: CiConfig,
-    facts: CiFacts,
 ) -> None:
     options = PlanOptions(ci_type="pull_request")
     selections, issues = _select_profile(
         config,
-        facts,
         options,
     )
     assert issues == ()
@@ -249,7 +238,6 @@ def test_internal_scope_selects_images_and_targets(
     ]
     cpu_selections, cpu_issues = _select_profile(
         config,
-        facts,
         replace(options, target_filter="cpu"),
     )
     assert cpu_issues == ()
@@ -258,7 +246,6 @@ def test_internal_scope_selects_images_and_targets(
 
 def test_required_images_support_unbound_containers(
     config: CiConfig,
-    facts: CiFacts,
 ) -> None:
     image = replace(config.runtime_images["npu-a3-cann90"], ref="")
     unbound = replace(
@@ -270,7 +257,6 @@ def test_required_images_support_unbound_containers(
     )
     plan = _build_plan(
         unbound,
-        facts,
         image_bindings={"npu-a3-cann90": REF},
     )
     assert next(job.runtime.image.ref for job in plan.jobs if job.runtime.image.image_id == "npu-a3-cann90") == REF
@@ -278,7 +264,6 @@ def test_required_images_support_unbound_containers(
 
 def test_missing_container_binding_fails(
     config: CiConfig,
-    facts: CiFacts,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     image = replace(config.runtime_images["npu-a3-cann90"], ref="")
@@ -295,12 +280,11 @@ def test_missing_container_binding_fails(
 
     monkeypatch.setattr(planner, "resolve_image", fail_resolution)
     with pytest.raises(DiagnosticError, match="registry unavailable"):
-        _build_plan(unbound, facts)
+        _build_plan(unbound)
 
 
 def test_cpu_plan_does_not_resolve_unused_npu_container(
     config: CiConfig,
-    facts: CiFacts,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     image = replace(config.runtime_images["npu-a3-cann90"], ref="")
@@ -313,26 +297,23 @@ def test_cpu_plan_does_not_resolve_unused_npu_container(
         raise AssertionError("unused NPU image must not be resolved")
 
     monkeypatch.setattr(planner, "resolve_image", fail_resolution)
-    plan = _build_plan(unbound, facts, target_filter="cpu")
+    plan = _build_plan(unbound, target_filter="cpu")
 
     assert {job.runtime.device for job in plan.jobs} == {"cpu"}
 
 
 def test_image_binding_requires_full_digest(
     config: CiConfig,
-    facts: CiFacts,
 ) -> None:
     with pytest.raises(DiagnosticError, match="repository@sha256"):
         _build_plan(
             config,
-            facts,
             image_bindings={"npu-a3-cann90": "registry.example/image@sha256:bad"},
         )
 
 
 def test_build_plan_resolves_required_image(
     config: CiConfig,
-    facts: CiFacts,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     image = replace(config.runtime_images["npu-a3-cann90"], ref="")
@@ -346,7 +327,7 @@ def test_build_plan_resolves_required_image(
         lambda spec: ResolvedImage(image.image_id, "npu-a3", "container", REF),
     )
 
-    plan = _build_plan(unbound, facts)
+    plan = _build_plan(unbound)
     job = next(job for job in plan.jobs if job.runtime.device == "npu")
 
     assert job.runtime.image.ref == REF
@@ -354,9 +335,8 @@ def test_build_plan_resolves_required_image(
 
 def test_matrix_container_jobs_use_image_kind(
     config: CiConfig,
-    facts: CiFacts,
 ) -> None:
-    plan = _build_plan(config, facts)
+    plan = _build_plan(config)
     matrices = matrix_outputs(plan, config)
     assert all(item["image_ref"] for item in matrices["container_jobs"])
     assert all(item["display_name"] == item["job_id"] for item in matrices["container_jobs"])

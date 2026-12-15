@@ -59,6 +59,27 @@ tests:
 
   integration:
     timeout_minutes: {cpu: 40, npu: 60, gpu: 60}
+    cases:
+      - suite: base_suite
+        case_id: bailing_v3/sft_16npu
+        model_type: bailing_v3
+        framework: swift
+        device: npu
+        ranks: 16
+
+      - suite: base_suite
+        case_id: qwen3_5_moe/sft_2npu
+        model_type: qwen3_5_moe
+        framework: llamafactory
+        device: npu
+        ranks: 2
+
+      - suite: base_suite
+        case_id: qwen3_5_moe/sft_2cpu
+        model_type: qwen3_5_moe
+        framework: swift
+        device: cpu
+        ranks: 2
 
 profiles:
   pull_request:
