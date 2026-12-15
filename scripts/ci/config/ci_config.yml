@@ -1,3 +1,4 @@
+# Code PR pipeline verification marker.
 platforms:
   cpu:
     device: cpu
