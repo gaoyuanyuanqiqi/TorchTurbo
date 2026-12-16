@@ -128,7 +128,7 @@ content_ref  = repository + ":" + content_tag
 | Workflow | 触发 | 行为 |
 |---|---|---|
 | `check-pr-code.yml` | PR、push main、手动 | 对改动 `.py` 文件整文件运行 Ruff `0.17.3` 的 `check` 和 `format --check` |
-| `pr-code.yml` | PR | 分类变更；`ci:full` 使用 nightly；code 调用测试管线；最终 `ci-gate` |
+| `pr-code.yml` | PR | 分类变更；code 调用测试管线；最终 `pr-code-gate` |
 | `test-pipeline.yml` | `workflow_call` | Plan、CPU/container matrix、artifact 汇总和内部 Gate |
 | `nightly.yml` | 手动 | 使用 nightly profile 调用测试管线 |
 | `pr-image.yml` | `pull_request_target`、main 上的 Dockerfile PR | fork 需 `ci:image:build`；选择镜像；混合改动跑 CPU precheck；调用候选镜像测试；`image-gate` |

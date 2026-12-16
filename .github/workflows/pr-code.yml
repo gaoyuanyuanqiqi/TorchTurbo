@@ -2,7 +2,7 @@ name: CI PR
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "docker/**/Dockerfile*"
 
@@ -26,7 +26,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       change_mode: ${{ steps.route.outputs.change_mode }}
-      ci_type: ${{ steps.route.outputs.ci_type }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,7 +38,6 @@ jobs:
         id: route
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           set -euo pipefail
           changed="$RUNNER_TEMP/changed.txt"
@@ -50,15 +48,8 @@ jobs:
               --changed-files "$changed"
           )
 
-          ci_type=pull_request
-          if [[ ",$LABELS," == *,ci:full,* ]]; then
-            ci_type=nightly
-          fi
-
           printf 'change_mode=%s\n' "$change_mode" >> "$GITHUB_OUTPUT"
-          printf 'ci_type=%s\n' "$ci_type" >> "$GITHUB_OUTPUT"
-          printf 'change_mode=%s; ci_type=%s\n' \
-            "$change_mode" "$ci_type" >> "$GITHUB_STEP_SUMMARY"
+          printf 'change_mode=%s\n' "$change_mode" >> "$GITHUB_STEP_SUMMARY"
 
   test-pipeline:
     name: Test Pipeline
@@ -66,11 +57,10 @@ jobs:
     if: needs.dispatch.outputs.change_mode == 'code'
     uses: ./.github/workflows/test-pipeline.yml
     with:
-      ci_type: ${{ needs.dispatch.outputs.ci_type }}
+      ci_type: pull_request
       artifact_prefix: ci
 
-  ci-gate:
-    name: ci-gate
+  pr-code-gate:
     needs: [dispatch, test-pipeline]
     if: always()
     runs-on: ubuntu-22.04-arm
@@ -95,4 +85,4 @@ jobs:
               exit 1
             fi
           fi
-          echo "CI gate passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "PR code gate passed" >> "$GITHUB_STEP_SUMMARY"
