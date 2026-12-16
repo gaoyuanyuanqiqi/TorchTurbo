@@ -155,9 +155,12 @@ def run_case(
     output_dir: Path,
     skip_install: bool,
     forbid_update_golden: bool,
+    no_save_checkpoint: bool,
 ) -> Path:
     """Run one isolated case; never reuse logs or mutate input assets."""
     case = load_case(spec)
+    if no_save_checkpoint:
+        case["TRAIN_ARGS"]["save_strategy"] = "no"
     if forbid_update_golden and case["UPDATE_GOLDEN"]:
         raise ValueError(f"{spec.test_name}: CI must not update golden values")
     framework = case["FRAMEWORK"]
@@ -423,6 +426,11 @@ def main() -> None:
         help="Fail before training if the case would rewrite its golden baseline",
     )
     parser.add_argument(
+        "--no-save-checkpoint",
+        action="store_true",
+        help="Disable final checkpoint saving for CI runs",
+    )
+    parser.add_argument(
         "--output-dir",
         type=Path,
         default=INTEGRATION_ROOT / "outputs",
@@ -462,6 +470,7 @@ def main() -> None:
             output_dir=args.output_dir,
             skip_install=args.skip_install,
             forbid_update_golden=args.forbid_update_golden,
+            no_save_checkpoint=args.no_save_checkpoint,
         )
 
 

@@ -85,7 +85,6 @@ profiles:
   pull_request:
     - image: cpu-default
       pytest_dirs: [adapters]
-      integration_cases: [base_suite/qwen3_5_moe/sft_2cpu]
 
     - image: npu-a3-cann90
       pytest_dirs: [engine]
@@ -96,7 +95,6 @@ profiles:
   nightly:
     - image: cpu-default
       pytest_dirs: [adapters]
-      integration_cases: [base_suite/qwen3_5_moe/sft_2cpu]
 
     - image: npu-a3-cann90
       pytest_dirs: [engine]

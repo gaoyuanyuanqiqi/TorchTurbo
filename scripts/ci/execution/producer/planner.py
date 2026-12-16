@@ -309,10 +309,13 @@ def _pytest_job_plans(
 def _integration_job_plans(
     config: CiConfig,
     selections: tuple[_Selection, ...],
+    ci_type: str,
 ) -> tuple[tuple[_JobPlan, ...], tuple[Diagnostic, ...]]:
     issues: list[Diagnostic] = []
     job_ids: set[str] = set()
     plans: list[_JobPlan] = []
+
+    runner_args = ("--no-save-checkpoint",) if ci_type == "pull_request" else ()
     for selection in selections:
         image = selection.image
         for case in selection.integration:
@@ -334,6 +337,7 @@ def _integration_job_plans(
                     case.case_id,
                     case.framework,
                     "tests/integration_tests/scripts/run_tests.py",
+                    runner_args=runner_args,
                 ),
                 timeout=config.tests.integration.timeout_minutes.get(case.device),
             )
@@ -351,7 +355,11 @@ def _build_jobs(
         return (), issues
 
     pytest_plans, pytest_issues = _pytest_job_plans(config, selections)
-    integration_plans, integration_issues = _integration_job_plans(config, selections)
+    integration_plans, integration_issues = _integration_job_plans(
+        config,
+        selections,
+        options.ci_type,
+    )
     issues = (*pytest_issues, *integration_issues)
     if issues:
         return (), issues
