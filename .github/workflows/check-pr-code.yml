@@ -52,7 +52,7 @@ jobs:
             echo "files=" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Run ruff lint and format check
+      - name: Run ruff lint
         run: |
           set -eu
           FILES="${{ steps.changed.outputs.files }}"
@@ -65,11 +65,13 @@ jobs:
           echo "$FILES" | sed 's/^/  - /'
           failed=0
           echo "$FILES" | xargs ruff check || failed=1
-          echo "$FILES" | xargs ruff format --check || failed=1
+          # Keep the format check disabled until existing files share one formatter baseline.
+          # echo "$FILES" | xargs ruff format --check || failed=1
+
           if [ "$failed" -eq 1 ]; then
             echo ""
             echo "=========================================="
-            echo "  Fix: ruff check --fix <files> && ruff format <files>"
+            echo "  Fix: ruff check --fix <files>"
             echo "  Ruff version: ${{ env.RUFF_VERSION }}"
             echo "=========================================="
             exit 1

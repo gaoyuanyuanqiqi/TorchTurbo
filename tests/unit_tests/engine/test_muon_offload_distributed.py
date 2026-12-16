@@ -20,6 +20,10 @@ from torchturbo.runtime import get_device_runtime
 from torchturbo.utils.torch_utils import torch_version
 from tests.support.distributed import destroy_process_group
 
+
+pytestmark = pytest.mark.slow
+
+
 def _device_count():
     runtime = get_device_runtime()
     if runtime.device.type == "cuda":

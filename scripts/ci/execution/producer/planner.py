@@ -283,10 +283,12 @@ def _materialize_job(
 def _pytest_job_plans(
     config: CiConfig,
     selections: tuple[_Selection, ...],
+    ci_type: str,
 ) -> tuple[tuple[_JobPlan, ...], tuple[Diagnostic, ...]]:
     issues: list[Diagnostic] = []
     job_ids: set[str] = set()
     plans: list[_JobPlan] = []
+    pytest_marker = "not slow" if ci_type == "pull_request" else ""
     for selection in selections:
         for definition in selection.pytest:
             plan = _job_plan(
@@ -298,7 +300,7 @@ def _pytest_job_plans(
                 image=selection.image,
                 ranks=definition.ranks,
                 venv_name=definition.venv,
-                task=PytestSpec(tuple(definition.paths)),
+                task=PytestSpec(tuple(definition.paths), pytest_marker),
                 timeout=config.tests.pytest.timeout_minutes,
             )
             if plan is not None:
@@ -354,7 +356,7 @@ def _build_jobs(
     if issues:
         return (), issues
 
-    pytest_plans, pytest_issues = _pytest_job_plans(config, selections)
+    pytest_plans, pytest_issues = _pytest_job_plans(config, selections, options.ci_type)
     integration_plans, integration_issues = _integration_job_plans(
         config,
         selections,

@@ -31,6 +31,9 @@ from torchturbo.runtime.cpu import CpuRuntime
 from torchturbo.utils.torch_utils import torch_version
 from tests.support.distributed import destroy_process_group
 
+
+pytestmark = pytest.mark.slow
+
 _HAS_GLOO = dist.is_available() and dist.is_gloo_available()
 _HAS_FSDP_MUON = torch_version() >= (2, 10, 0)
 

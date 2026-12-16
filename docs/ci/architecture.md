@@ -52,7 +52,8 @@ CLI 命令：`classify`、`plan`、`execute`、`gate`、`image plan/build/promot
 输入为 `PlanOptions(ci_type, image_filter, target_filter, image_bindings)`。
 
 1. 按 profile 和过滤条件选择 image。
-2. 每个选中的 pytest 配置生成一个 Job；目录、venv、ranks 直接取自配置。
+2. 每个选中的 pytest 配置生成一个 Job；目录、venv、ranks 直接取自配置。`pull_request`
+   自动追加 `-m "not slow"`，`nightly` 不过滤。
 3. 每个选中的 integration case 生成一个 Job，并校验 device 与目标平台一致。
 4. integration venv 先归一化 framework，再按
    `<model_type>_<framework>`、`<framework>`、`<model_type>`、`default`

@@ -43,6 +43,7 @@ class Runtime(Contract):
 @dataclass(frozen=True)
 class PytestSpec(Contract):
     paths: tuple[str, ...]
+    pytest_marker: str = ""
 
 
 @dataclass(frozen=True)

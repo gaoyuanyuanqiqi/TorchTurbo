@@ -19,6 +19,8 @@ MODEL_DATASET_DIR = Path("scripts/ci/execution/consumer/runtime")
 def pytest_command(venv: Venv, spec: PytestSpec, junit: Path) -> list[str]:
     args = shlex.split(os.environ.get("PYTEST_ARGS", "-v --durations=20"))
     options = ["--continue-on-collection-errors", f"--junitxml={junit}"]
+    if spec.pytest_marker:
+        options += ["-m", spec.pytest_marker]
     return [str(venv.python), "-m", "pytest", *args, *options, *spec.paths]
 
 
