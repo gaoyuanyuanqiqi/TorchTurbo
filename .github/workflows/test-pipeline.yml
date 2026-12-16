@@ -149,7 +149,7 @@ jobs:
       needs.plan.outputs.container_job_count != '0'
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(vars.CI_CONTAINER_MAX_PARALLEL || '2') }}
+      max-parallel: 5
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.container_jobs) }}
     runs-on: ${{ matrix.runner }}
