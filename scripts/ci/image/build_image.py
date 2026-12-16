@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+
 from ..contracts.image_contract import ImageBuildResult, ResolvedImage
 from .image_config import ImageSpec
 from .registry import Registry, RegistryError
@@ -62,11 +63,14 @@ def check_build_environment() -> None:
         raise BuildError("docker is not available")
     version = subprocess.run(
         ["docker", "version", "--format", "client={{.Client.Version}}"],
-        capture_output=True, text=True,
+        capture_output=True, text=True, check=False,
     )
     if version.returncode != 0:
         raise BuildError((version.stderr or version.stdout).strip() or "docker is not usable")
-    buildx = subprocess.run(["docker", "buildx", "version"], capture_output=True, text=True)
+    buildx = subprocess.run(
+        ["docker", "buildx", "version"],
+        capture_output=True, text=True, check=False,
+    )
     if buildx.returncode != 0:
         raise BuildError("docker buildx is not available")
 

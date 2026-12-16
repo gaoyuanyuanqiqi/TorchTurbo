@@ -10,9 +10,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ...contracts.base import Contract, ContractError, SCHEMA_VERSION
-from ...contracts.executor_contract import JOB_RESULT_FILENAME, JobResult, TaskResult, load_job_result
-from ...contracts.planner_contract import ExecutionPlan, Job, PlannerOutput, PytestSpec, load_planner_output
+from ...contracts.base import SCHEMA_VERSION, Contract, ContractError
+from ...contracts.executor_contract import (
+    JOB_RESULT_FILENAME,
+    JobResult,
+    TaskResult,
+    load_job_result,
+)
+from ...contracts.planner_contract import (
+    ExecutionPlan,
+    Job,
+    PlannerOutput,
+    PytestSpec,
+    load_planner_output,
+)
 from ...tools.json_io import canonical_json, write_json
 
 

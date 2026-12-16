@@ -9,8 +9,8 @@ import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 DOCKER_V2 = "application/vnd.docker.distribution.manifest.v2+json"
 DOCKER_LIST_V2 = "application/vnd.docker.distribution.manifest.list.v2+json"
@@ -104,7 +104,7 @@ class Registry:
             f"{self.repository}@{digest}",
         ]
         try:
-            result = subprocess.run(command, capture_output=True, text=True)
+            result = subprocess.run(command, capture_output=True, text=True, check=False)
         except OSError as exc:
             raise RegistryError(f"promote failed: {exc}") from exc
         if result.returncode:

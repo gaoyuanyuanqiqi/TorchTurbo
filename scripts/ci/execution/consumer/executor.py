@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from ...contracts.base import ContractError, SCHEMA_VERSION
+from ...contracts.base import SCHEMA_VERSION, ContractError
 from ...contracts.executor_contract import (
     JOB_RESULT_FILENAME,
     Failure,

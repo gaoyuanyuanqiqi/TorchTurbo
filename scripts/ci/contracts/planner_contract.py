@@ -8,10 +8,12 @@ from pathlib import Path
 from ..tools.json_io import JsonDecodeError, content_digest, decode, read_json
 from .base import (
     DEVICES,
+    SCHEMA_VERSION,
     Contract,
     ContractError,
     Diagnostic,
-    SCHEMA_VERSION,
+)
+from .base import (
     fail_contract as _fail,
 )
 from .image_contract import ResolvedImage

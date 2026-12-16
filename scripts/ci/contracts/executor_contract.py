@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..tools.json_io import JsonDecodeError, decode, read_json
-from .base import Contract, ContractError, SCHEMA_VERSION, fail_contract as _fail
+from .base import SCHEMA_VERSION, Contract, ContractError
+from .base import fail_contract as _fail
 from .planner_contract import JOB_KINDS, Runtime
 
 JOB_RESULT_FILENAME = "job-result.json"

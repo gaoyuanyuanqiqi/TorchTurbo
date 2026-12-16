@@ -8,10 +8,11 @@ import os
 import sys
 import tempfile
 import types
+from collections.abc import Mapping
 from dataclasses import MISSING, fields, is_dataclass
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
-from typing import Any, Mapping, Union, get_args, get_origin, get_type_hints
+from typing import Any, Union, get_args, get_origin, get_type_hints
 
 
 class JsonDecodeError(ValueError):
@@ -82,7 +83,7 @@ def _fail(path: str, message: str) -> None:
     raise JsonDecodeError(f"{path} {message}")
 
 
-@lru_cache(maxsize=None)
+@cache
 def _hints(cls: type) -> dict[str, Any]:
     return get_type_hints(cls)
 

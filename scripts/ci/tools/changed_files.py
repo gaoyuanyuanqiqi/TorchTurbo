@@ -3,9 +3,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from enum import Enum
 from pathlib import PurePosixPath
-from typing import Iterable
 
 DOC_DIRS = frozenset({"docs"})
 DOC_ROOT_NAMES = frozenset(

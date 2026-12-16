@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 DOWNLOAD_ENV = "CI_MODEL_DATASET_DOWNLOAD"
 REMOTE_SOURCES = {"huggingface", "modelscope"}
@@ -205,7 +206,7 @@ def _remote(
             if filename:
                 kwargs["allow_file_pattern"] = filename
             result = snapshot_download(**kwargs)
-    except Exception as exc:  # noqa: BLE001 - add provider context
+    except Exception as exc:
         raise ModelDatasetError(
             f"cannot resolve {source} {repo!r}@{revision}: {exc}"
         ) from exc

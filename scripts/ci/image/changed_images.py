@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 from ..tools.changed_files import is_dockerfile_path, normalize_repo_path
 from .image_config import ImageError, ImageSpec
