@@ -6,7 +6,6 @@ import torch.nn.functional as F
 
 pytest.importorskip("torch_npu")
 
-
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
 def test_npu_swiglu(dtype: torch.dtype) -> None:
     values = torch.randn(4, 8, 12, dtype=torch.float32)

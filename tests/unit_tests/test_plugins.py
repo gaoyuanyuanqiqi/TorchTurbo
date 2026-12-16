@@ -1,5 +1,4 @@
-"""Plugin system tests; ``torchturbo.engine.plugins`` loaded with a stubbed logger (no torch).
-"""
+"""Plugin system tests; ``torchturbo.engine.plugins`` loaded with a stubbed logger (no torch)."""
 
 from __future__ import annotations
 
@@ -10,7 +9,9 @@ import types
 
 import pytest
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_REPO_ROOT = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 _PLUGINS_PATH = os.path.join(_REPO_ROOT, "src", "torchturbo", "engine", "plugins.py")
 
 
@@ -35,7 +36,9 @@ def _load_plugins_module():
     logging_mod.get_logger = lambda *a, **k: _StubLogger()
     sys.modules.setdefault("torchturbo", tt)
     sys.modules.setdefault("torchturbo.logging", logging_mod)
-    spec = importlib.util.spec_from_file_location("torchturbo.engine.plugins", _PLUGINS_PATH)
+    spec = importlib.util.spec_from_file_location(
+        "torchturbo.engine.plugins", _PLUGINS_PATH
+    )
     module = importlib.util.module_from_spec(spec)
     sys.modules["torchturbo.engine.plugins"] = module
     spec.loader.exec_module(module)
@@ -159,6 +162,7 @@ def test_try_consume_runs_consumer_only_on_matching_plugins(module, manager, tmp
     manager.try_consume(_C())
     manager.try_consume(_NonMatching())
     assert seen == [["a"]]
+
 
 def test_checkpoint_export_plugin_loads_without_platform_sdk(module, tmp_path):
     plugin_file = _write_plugin(

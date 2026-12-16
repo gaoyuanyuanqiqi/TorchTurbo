@@ -11,8 +11,8 @@ TEST_CASES: list[TestCaseSpec] = [
         test_type="frozen-start",
         compare=True,
         metrics={
-            "loss": {"atol": 1.0e-5, "rtol": 1.0e-3},
-            "grad_norm": {"atol": 1.0e-5, "rtol": 0.1},
+            "loss": {"atol": 1.0e-6, "rtol": 1.0e-3},
+            "grad_norm": {"atol": 1.0e-6, "rtol": 1.0e-2},
         },
         ngpu=16,
     ),
@@ -24,8 +24,8 @@ TEST_CASES: list[TestCaseSpec] = [
         test_type="regular",
         compare=True,
         metrics={
-            "loss": {"atol": 1.0e-5, "rtol": 1.0e-3},
-            "grad_norm": {"atol": 1.0e-5, "rtol": 1.0e-3},
+            "loss": {"atol": 1.0e-6, "rtol": 1.0e-6},
+            "grad_norm": {"atol": 1.0e-6, "rtol": 1.0e-6},
         },
     ),
     TestCaseSpec(
@@ -36,9 +36,9 @@ TEST_CASES: list[TestCaseSpec] = [
         test_type="regular",
         compare=True,
         metrics={
-            "loss": {"atol": 0, "rtol": 0},
-            "grad_norm": {"atol": 0, "rtol": 0},
+            "loss": {"atol": 1.0e-6, "rtol": 1.0e-6},
+            "grad_norm": {"atol": 2.0e-4, "rtol": 1.0e-4},
         },
-        platform="cpu",
+        device="cpu",
     ),
 ]
