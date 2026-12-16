@@ -136,7 +136,8 @@ content_ref  = repository + ":" + content_tag
 | `image-promote.yml` | push main、`workflow_call`、手动 | 将合入 main 的 content digest 或指定 digest 提升到稳定 alias |
 
 分类规则：Dockerfile 存在时为 `image`；否则有非文档文件为 `code`，纯文档为
-`docs_only`，空列表按 `code`。`docs_only` 跳过测试管线。
+`docs_only`，空列表按 `code`。代码与文档同时修改时按 `code` 处理；
+`docs_only` 跳过测试管线。
 
 ## 约束
 
