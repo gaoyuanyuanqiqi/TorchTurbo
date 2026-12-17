@@ -34,6 +34,7 @@ def _issue(path: str, message: str, code: str = "invalid-plan") -> Diagnostic:
 class PlanOptions:
     ci_type: str
     image_filter: str = ""
+    image_exclude: str = ""
     target_filter: str = ""
     image_bindings: Mapping[str, str] = field(default_factory=dict)
 
@@ -95,6 +96,17 @@ def _select_profile(
                 "unknown-image",
             ),
         )
+    excluded_images = set(options.image_exclude.replace(",", " ").split())
+    unknown_excluded = sorted(excluded_images - set(config.runtime_images))
+    if unknown_excluded:
+        return (), tuple(
+            _issue(
+                "image_exclude",
+                f"unknown image {image_id!r}",
+                "unknown-image",
+            )
+            for image_id in unknown_excluded
+        )
     targets = set(options.target_filter.replace(",", " ").split())
     selections: list[_Selection] = []
     issues: list[Diagnostic] = []
@@ -104,6 +116,8 @@ def _select_profile(
         if options.image_filter and entry.image != options.image_filter:
             continue
         image = config.runtime_images[entry.image]
+        if image.image_id in excluded_images:
+            continue
         if targets and image.target not in targets:
             continue
         where = f"profiles.{profile_name}[{index}]"

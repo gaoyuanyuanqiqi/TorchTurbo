@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       change_mode: ${{ steps.route.outputs.change_mode }}
+      changed_images: ${{ steps.route.outputs.images || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,6 +52,21 @@ jobs:
 
           printf 'change_mode=%s\n' "$change_mode" >> "$GITHUB_OUTPUT"
           printf 'change_mode=%s\n' "$change_mode" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$change_mode" = mixed ]; then
+            python3 -m ci image plan \
+              --changed-files "$changed" \
+              --allow-unmapped \
+              --output "$RUNNER_TEMP/image-plan.json"
+          fi
+
+      - name: Warn on unmapped Dockerfiles
+        if: >-
+          steps.route.outputs.unmapped_count != '' &&
+          steps.route.outputs.unmapped_count != '0'
+        env:
+          UNMAPPED: ${{ steps.route.outputs.unmapped }}
+        run: |
+          echo "::warning::Dockerfiles not configured in ci_config.yml were ignored: $UNMAPPED"
 
   test-pipeline:
     name: Test Pipeline
@@ -61,7 +77,7 @@ jobs:
     uses: ./.github/workflows/test-pipeline.yml
     with:
       ci_type: pull_request
-      target_filter: ${{ needs.dispatch.outputs.change_mode == 'mixed' && 'cpu' || '' }}
+      image_exclude: ${{ needs.dispatch.outputs.change_mode == 'mixed' && needs.dispatch.outputs.changed_images || '' }}
       artifact_prefix: ci
 
   pr-code-gate:

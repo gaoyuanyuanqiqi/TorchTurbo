@@ -40,6 +40,7 @@ def _parser() -> argparse.ArgumentParser:
     plan.add_argument("--ci-type", choices=PROFILE_NAMES, default="pull_request")
     plan.add_argument("--image-binding", action="append", default=[], metavar="IMAGE_ID=DIGEST_REF")
     plan.add_argument("--image-filter", default="")
+    plan.add_argument("--image-exclude", default="")
     plan.add_argument("--target-filter", default="")
 
     commands.add_parser("execute", help="Execute one planned job.", add_help=False)
@@ -49,6 +50,7 @@ def _parser() -> argparse.ArgumentParser:
     image_commands = image.add_subparsers(dest="image_command", required=True)
     image_plan = image_commands.add_parser("plan", help="Select changed images.", parents=[common])
     image_plan.add_argument("--changed-files", required=True)
+    image_plan.add_argument("--allow-unmapped", action="store_true")
 
     image_build = image_commands.add_parser("build", help="Build or reuse an image.", parents=[common])
     selector = image_build.add_mutually_exclusive_group(required=True)
@@ -106,6 +108,7 @@ def _run_plan(args: argparse.Namespace) -> int:
         options = PlanOptions(
             ci_type=args.ci_type,
             image_filter=args.image_filter,
+            image_exclude=args.image_exclude,
             target_filter=args.target_filter,
             image_bindings=_parse_image_bindings(args.image_binding),
         )
@@ -137,7 +140,11 @@ def _run_plan(args: argparse.Namespace) -> int:
 
 def _run_image_plan(args: argparse.Namespace) -> int:
     from .execution.producer.config import load_config
-    from .image.changed_images import deleted_dockerfiles, select_changed_images
+    from .image.changed_images import (
+        deleted_dockerfiles,
+        select_changed_images,
+        unmapped_dockerfiles,
+    )
 
     root = repository_root()
     changed = read_lines(args.changed_files)
@@ -146,8 +153,14 @@ def _run_image_plan(args: argparse.Namespace) -> int:
         config.image_specs.values(),
         changed_files=changed,
         root=root,
+        allow_unmapped=args.allow_unmapped,
     )
     deleted_count = len(deleted_dockerfiles(changed, root=root))
+    unmapped = unmapped_dockerfiles(
+        config.image_specs.values(),
+        changed_files=changed,
+        root=root,
+    )
     matrix = {"include": [{"image_id": spec.image_id} for spec in specs]}
     write_json_output(args.output, matrix)
     append_github_output(
@@ -155,6 +168,8 @@ def _run_image_plan(args: argparse.Namespace) -> int:
             "image_jobs": json.dumps(matrix, separators=(",", ":")),
             "image_count": len(specs),
             "deleted_count": deleted_count,
+            "unmapped_count": len(unmapped),
+            "unmapped": ",".join(unmapped),
             "images": ",".join(spec.image_id for spec in specs),
         }
     )

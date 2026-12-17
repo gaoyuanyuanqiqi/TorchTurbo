@@ -17,22 +17,22 @@ CI 按 `pull_request` 和 `nightly` 两种 流程：
 - `docs_only`：仅文档变更；跳过测试，Gate 直接通过。
 - `code`：常规代码变更；`pr-code.yml` 执行完整 PR profile。
 - `image`：仅 Dockerfile 变更；`pr-image.yml` 构建镜像，并运行对应设备测试。
-- `mixed`：Dockerfile 与代码同时变更；`pr-image` 构建并并运行对应设备测试，`pr-code` 运行 CPU 测试。
+- `mixed`：Dockerfile 与代码同时变更；`pr-code` 验证未变动镜像，`pr-image` 验证已配置的变动镜像。
 
 ```mermaid
 flowchart TD
     PR["Pull Request"] --> Changes["变更文件"]
 
     Changes -->|"代码、文档或混合变更"| CodeWF["pr-code.yml<br/>pull_request"]
-    Changes -->|"docker/**/Dockerfile*"| ImageWF["pr-image.yml<br/>pull_request_target"]
+    Changes -->|"docker/npu/Dockerfile*"| ImageWF["pr-image.yml<br/>pull_request_target"]
 
     subgraph CodePath["PR Code"]
         CodeWF --> Classify["ci classify"]
-        Classify -->|"code"| Full["test-pipeline.yml<br/>PR profile：CPU + NPU"]
-        Classify -->|"mixed"| CPU["test-pipeline.yml<br/>仅 CPU"]
+        Classify -->|"code"| Full["test-pipeline.yml<br/>完整 PR profile"]
+        Classify -->|"mixed"| Remaining["test-pipeline.yml<br/>PR profile 排除已配置的变动镜像"]
         Classify -->|"docs_only"| CodeGate["pr-code-gate"]
         Full --> Run["Plan → matrix → execute → Gate"]
-        CPU --> Run
+        Remaining --> Run
         Run --> CodeGate
     end
 
@@ -40,7 +40,7 @@ flowchart TD
         ImageWF --> Approval["fork PR：校验 ci:image:build 标签"]
         Approval --> Select["image plan：选择变更镜像"]
         Select --> Build["image-pipeline.yml<br/>构建或复用 content tag"]
-        Build --> Candidate["test-pipeline.yml<br/>使用候选镜像 digest 测试"]
+        Build --> Candidate["test-pipeline.yml<br/>仅测试变动镜像对应用例"]
         Candidate --> ImageGate["image-gate"]
     end
 
@@ -127,8 +127,8 @@ PR 与 Nightly 的执行差异：
 |---|---|---|---|
 | PR | `docs_only` | 1. 仅文档新增; 修改; 删除<br>2. 删除 Dockerfile + 文档 | 1. 跳过测试，直接通过 Gate<br>2. 含 Dockerfile 删除时，由 PR Image 校验删除计数 |
 | PR | `code` | 1. 代码新增; 修改; 删除（可带文档; 无 Dockerfile 新增或修改）<br>2. 删除 Dockerfile + 代码（可带文档） | 1. 运行完整 PR profile<br>2. 含 Dockerfile 删除时，由 PR Image 校验删除计数 |
-| PR | `image` | 1. Dockerfile 新增（可带文档; 无代码变更）<br>2. Dockerfile 修改（可带文档; 无代码变更）<br>3. 仅删除 Dockerfile | 1. 新增或修改时构建并验证候选镜像<br>2. 仅删除时跳过构建，只校验删除计数 |
-| PR | `mixed` | 1. Dockerfile 新增 + 代码（可带文档）<br>2. Dockerfile 修改 + 代码（可带文档） | 1. PR Code 运行 CPU 测试<br>2. PR Image 构建并验证候选镜像 |
+| PR | `image` | 1. NPU Dockerfile 新增（可带文档; 无代码变更）<br>2. NPU Dockerfile 修改（可带文档; 无代码变更）<br>3. 仅删除 Dockerfile | 1. 已配置镜像：构建并验证候选镜像<br>2. 未配置 NPU Dockerfile：跳过并记录 warning<br>3. 仅删除：只校验删除计数 |
+| PR | `mixed` | 1. Dockerfile 新增 + 代码（可带文档）<br>2. Dockerfile 修改 + 代码（可带文档） | 1. PR Code 运行 PR profile（排除已配置的变动镜像）<br>2. 含变动 NPU Dockerfile 时，PR Image 构建并验证对应镜像 |
 | PR | 合入 `main` | Dockerfile 变更随 PR 合入 `main` | 将已验证 digest promote 到稳定 alias |
 | Nightly | 定时 | 1. 每天 `00:17`（UTC `16:17`）<br>2. 由 `schedule` 触发 | 使用 `nightly` profile 复用测试流程，不构建或 promote 镜像 |
 | Nightly | 手动 | 由 `workflow_dispatch` 触发 | 同定时任务 |
@@ -137,6 +137,9 @@ PR 与 Nightly 的执行差异：
 
 - Fork PR 构建镜像前需带有 `ci:image:build` 标签。
 - 普通代码 PR 的 content tag 未发布时，Plan 失败。
+- `mixed` 按 `image_id` 拆分：已配置的变动镜像由 PR Image 验证，其余镜像由 PR Code 验证。
+- PR Image 只监听 `docker/npu/Dockerfile*`；该目录下未配置的 Dockerfile 会跳过并记录 warning，其他目录不触发 PR Image。
+- `mixed` 中未配置到 `ci_config.yml` 的 Dockerfile 会在 PR Code 产生 warning，不阻塞其他已配置用例。
 
 ## 执行域
 

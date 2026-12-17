@@ -29,9 +29,21 @@ def select_changed_images(
     *,
     changed_files: Iterable[str],
     root: Path | None = None,
+    allow_unmapped: bool = False,
 ) -> list[ImageSpec]:
     """Return configured images whose existing Dockerfile changed."""
     specs = tuple(specs)
+    unmatched = unmapped_dockerfiles(
+        specs,
+        changed_files=changed_files,
+        root=root,
+    )
+    if unmatched and not allow_unmapped:
+        raise ImageError(
+            "changed Dockerfiles are not mapped to "
+            "platforms.*.images.*.build.dockerfile "
+            "in scripts/ci/config/ci_config.yml: " + ", ".join(unmatched)
+        )
     changed = {normalize_repo_path(value) for value in changed_files}
     changed.discard("")
     if root is not None:
@@ -41,12 +53,29 @@ def select_changed_images(
             if not is_dockerfile_path(path) or (root / path).is_file()
         }
     by_dockerfile = {spec.dockerfile: spec for spec in specs}
-    unmatched = sorted(path for path in changed if is_dockerfile_path(path) and path not in by_dockerfile)
-    if unmatched:
-        raise ImageError(
-            "changed Dockerfiles are not mapped to "
-            "platforms.*.images.*.build.dockerfile "
-            "in scripts/ci/config/ci_config.yml: " + ", ".join(unmatched)
-        )
     selected = {by_dockerfile[path].image_id: by_dockerfile[path] for path in changed if path in by_dockerfile}
     return sorted(selected.values(), key=lambda spec: spec.image_id)
+
+
+def unmapped_dockerfiles(
+    specs: Iterable[ImageSpec],
+    *,
+    changed_files: Iterable[str],
+    root: Path | None = None,
+) -> list[str]:
+    """Return existing changed Dockerfiles that are not mapped in CI config."""
+    specs = tuple(specs)
+    changed = {normalize_repo_path(value) for value in changed_files}
+    changed.discard("")
+    if root is not None:
+        changed = {
+            path
+            for path in changed
+            if not is_dockerfile_path(path) or (root / path).is_file()
+        }
+    mapped = {spec.dockerfile for spec in specs}
+    return sorted(
+        path
+        for path in changed
+        if is_dockerfile_path(path) and path not in mapped
+    )

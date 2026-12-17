@@ -26,6 +26,10 @@ on:
         required: false
         default: ""
         type: string
+      image_exclude:
+        required: false
+        default: ""
+        type: string
       image_binding:
         required: false
         default: ""
@@ -70,6 +74,7 @@ jobs:
           CI_TYPE: ${{ inputs.ci_type }}
           TARGET_FILTER: ${{ inputs.target_filter }}
           IMAGE_FILTER: ${{ inputs.image_filter }}
+          IMAGE_EXCLUDE: ${{ inputs.image_exclude }}
           IMAGE_BINDING: ${{ inputs.image_binding }}
         run: |
           set -euo pipefail
@@ -82,6 +87,9 @@ jobs:
           fi
           if [ -n "$IMAGE_FILTER" ]; then
             args+=(--image-filter "$IMAGE_FILTER")
+          fi
+          if [ -n "$IMAGE_EXCLUDE" ]; then
+            args+=(--image-exclude "$IMAGE_EXCLUDE")
           fi
           if [ -n "$IMAGE_BINDING" ]; then
             args+=(--image-binding "$IMAGE_BINDING")
