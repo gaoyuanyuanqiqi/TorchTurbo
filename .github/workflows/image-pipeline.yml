@@ -49,6 +49,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ inputs.checkout_ref || github.sha }}
           persist-credentials: false
+          allow-unsafe-pr-checkout: ${{ github.event_name == 'pull_request_target' }}
 
       - uses: ./.github/actions/setup-ci
 
@@ -102,6 +103,7 @@ jobs:
     uses: ./.github/workflows/test-pipeline.yml
     with:
       checkout_ref: ${{ inputs.checkout_ref }}
+      allow_unsafe_pr_checkout: ${{ github.event_name == 'pull_request_target' }}
       image_filter: ${{ needs.build.outputs.image_id }}
       image_binding: ${{ needs.build.outputs.image_id }}=${{ needs.build.outputs.ref }}
       artifact_prefix: image-${{ needs.build.outputs.image_id }}
