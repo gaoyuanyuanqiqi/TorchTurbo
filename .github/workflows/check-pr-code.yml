@@ -31,12 +31,12 @@ jobs:
         run: |
           set -eu
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            range=("${{ github.event.pull_request.base.sha }}" "${{ github.sha }}")
+            base=$(git rev-parse HEAD^1)
           else
-            range=(HEAD~1 HEAD)
+            base=$(git rev-parse HEAD~1)
           fi
           git diff --name-only --diff-filter=ACM --no-renames \
-            "${range[@]}" -- '*.py' > changed.txt
+            "$base...HEAD" -- '*.py' > changed.txt
           if [ -s changed.txt ]; then
             {
               echo "files<<EOF"

@@ -2,22 +2,23 @@
 
 > 状态：当前实现
 > 范围：`.github/workflows/*.yml`、`scripts/ci`
-> 更新日期：2026-12-17
+> 更新日期：2026-12-18
 
 ## 概览
 
-CI 按 `pull_request` 和 `nightly` 两种 流程：
+CI 按 `pull_request` 和 `nightly` 两种流程：
 
 - `pull_request` 包含 PR Code（代码测试）与 PR Image（镜像构建与测试）两条入口。
 - `nightly` 与 PR Code 共用 `test-pipeline.yml`，但不过滤 `slow` 用例，因此覆盖范围比 PR 更完整。
+
 ### pull_request 流程
 
 `pull_request` 按变更类型路由：
 
 - `docs_only`：仅文档变更；跳过测试，Gate 直接通过。
 - `code`：常规代码变更；`pr-code.yml` 执行完整 PR profile。
-- `image`：仅 Dockerfile 变更；`pr-image.yml` 构建镜像，并运行对应设备测试。
-- `mixed`：Dockerfile 与代码同时变更；`pr-code` 验证未变动镜像，`pr-image` 验证已配置的变动镜像。
+- `image`：仅镜像相关变更；已配置的 NPU Dockerfile 由 `pr-image.yml` 构建并测试，未映射的 NPU Dockerfile 记录 warning 后放行，非 NPU Dockerfile 暂不接入。
+- `mixed`：Dockerfile 与代码同时变更；`pr-code` 验证未变动的已配置镜像，`pr-image` 验证已配置的变动 NPU 镜像。
 
 ```mermaid
 flowchart TD
@@ -46,7 +47,7 @@ flowchart TD
 
     CodeGate --> CodeMerge["合入代码 PR"]
     ImageGate --> ImageMerge["合入镜像 PR 到 main"]
-    ImageMerge --> Promote["image-promote.yml<br/>稳定 alias 指向已验证 digest"]
+    ImageMerge --> Promote["image-promote.yml<br/>稳定 alias 指向合并后的 digest"]
 ```
 
 ### nightly 流程
@@ -81,7 +82,7 @@ flowchart TD
 
 scripts/ci/
 ├── __main__.py, cli.py          # CLI 入口与子命令
-├── config/                      # CI 配置和 Python依赖
+├── config/                      # ci_config.yml 与 Python依赖
 ├── contracts/                   # Plan、结果和镜像契约
 ├── execution/
 │   ├── producer/                # 生成测试 Plan
@@ -105,14 +106,14 @@ Executor 执行 Plan 中的 Job，Gate 汇总最终结论。`image/` 独立负�
 
 | CI 类型 | 测试类型 | 设备 | 镜像 | 环境（venv） |
 |---|---|---|---|---|
-| PR | Pytest：`adapters/llamafactory_v0` | CPU | `cpu-default`（host） | `llamafactory_v0` |
-| PR | Pytest：`adapters/msswift` | CPU | `cpu-default`（host） | `msswift` |
-| PR | Pytest：`engine` | NPU | `npu-a3-cann921`（container） | `default` |
+| PR | Pytest：`adapters/llamafactory_v0` | CPU | `cpu-default` | `llamafactory_v0` |
+| PR | Pytest：`adapters/msswift` | CPU | `cpu-default` | `msswift` |
+| PR | Pytest：`engine` | NPU | `npu-a3-cann921` | `default` |
 | PR | Integration：`bailing_v3/sft_16npu` | NPU | `npu-a3-cann921` | `msswift` |
 | PR | Integration：`qwen3_5_moe/sft_2npu` | NPU | `npu-a3-cann921` | `llamafactory_v0` |
-| Nightly | Pytest：`adapters/llamafactory_v0` | CPU | `cpu-default`（host） | `llamafactory_v0` |
-| Nightly | Pytest：`adapters/msswift` | CPU | `cpu-default`（host） | `msswift` |
-| Nightly | Pytest：`engine` | NPU | `npu-a3-cann921`（container） | `default` |
+| Nightly | Pytest：`adapters/llamafactory_v0` | CPU | `cpu-default` | `llamafactory_v0` |
+| Nightly | Pytest：`adapters/msswift` | CPU | `cpu-default` | `msswift` |
+| Nightly | Pytest：`engine` | NPU | `npu-a3-cann921` | `default` |
 | Nightly | Integration：`bailing_v3/sft_16npu` | NPU | `npu-a3-cann921` | `msswift` |
 | Nightly | Integration：`qwen3_5_moe/sft_2npu` | NPU | `npu-a3-cann921` | `llamafactory_v0` |
 
@@ -123,23 +124,51 @@ PR 与 Nightly 的执行差异：
 
 ## 触发规则
 
-| CI 类型 | 场景 | 触发条件 | 执行内容 |
-|---|---|---|---|
-| PR | `docs_only` | 1. 仅文档新增; 修改; 删除<br>2. 删除 Dockerfile + 文档 | 1. 跳过测试，直接通过 Gate<br>2. 含 Dockerfile 删除时，由 PR Image 校验删除计数 |
-| PR | `code` | 1. 代码新增; 修改; 删除（可带文档; 无 Dockerfile 新增或修改）<br>2. 删除 Dockerfile + 代码（可带文档） | 1. 运行完整 PR profile<br>2. 含 Dockerfile 删除时，由 PR Image 校验删除计数 |
-| PR | `image` | 1. NPU Dockerfile 新增（可带文档; 无代码变更）<br>2. NPU Dockerfile 修改（可带文档; 无代码变更）<br>3. 仅删除 Dockerfile | 1. 已配置镜像：构建并验证候选镜像<br>2. 未配置 NPU Dockerfile：跳过并记录 warning<br>3. 仅删除：只校验删除计数 |
-| PR | `mixed` | 1. Dockerfile 新增 + 代码（可带文档）<br>2. Dockerfile 修改 + 代码（可带文档） | 1. PR Code 运行 PR profile（排除已配置的变动镜像）<br>2. 含变动 NPU Dockerfile 时，PR Image 构建并验证对应镜像 |
-| PR | 合入 `main` | NPU Dockerfile 变更随 PR 合入 `main` | 仅将已配置且已验证的镜像 promote 到稳定 alias；未配置 Dockerfile 跳过 |
-| Nightly | 定时 | 1. 每天 `00:17`（UTC `16:17`）<br>2. 由 `schedule` 触发 | 使用 `nightly` profile 复用测试流程，不构建或 promote 镜像 |
-| Nightly | 手动 | 由 `workflow_dispatch` 触发 | 同定时任务 |
+变更文件按用途分为：
+
+- 文档：`docs/**`、任意目录下的 `README`、`README.md`、`README.rst`、`README.adoc`（大小写不敏感）、`LICENSE`、`NOTICE`，以及仓库根目录约定的 `AGENTS.md`、`CHANGELOG.*`、`CLAUDE.md`、`CONTRIBUTING.md`、`README_zh.md`。
+- Dockerfile：`docker/**/Dockerfile*`；当前仅 `docker/npu/Dockerfile*` 接入 PR Image 和合入后的 promote。
+- 代码：其余文件，包括 `ci_config.yml`、测试和 workflow。
+
+PR 路由使用 checkout 后的 `HEAD^1...HEAD` 净变更。`pr-code.yml` 只有在全部变更都匹配
+`docker/**/Dockerfile*` 时才不触发；`pr-image.yml` 只在命中
+`docker/npu/Dockerfile*` 时触发。
+
+### PR 路由
+
+| 场景 | 触发条件 | PR Code | PR Image | 合入 `main` |
+|---|---|---|---|---|
+| `docs_only` | 1. 仅文档新增; 2. 仅文档修改; 3. 仅文档删除 | 触发；跳过测试并通过 `pr-code-gate` | 不触发 | 不触发 |
+| `code` | 1. 代码新增; 2. 代码修改; 3. 代码删除; 4. 可同时包含文档; 5. 不含实际存在的 Dockerfile 变更 | 触发；运行完整 PR profile | 不触发 | 不触发 |
+| `image`：已配置 NPU | 1. 修改已存在且已配置的 `docker/npu/Dockerfile*`; 2. 无代码变更 | 纯 Dockerfile 不触发；含文档时跳过测试并放行 | 触发；构建或复用 content tag，并运行该镜像对应用例 | `image-promote.yml` 更新稳定 alias |
+| `image`：未映射 NPU | 1. 新增 Dockerfile; 2. 修改 Dockerfile; 3. 重命名 Dockerfile; 4. 路径均未在 `ci_config.yml` 中映射; 5. 无代码变更 | 纯 Dockerfile 不触发；含文档时跳过测试并放行 | 触发；记录 warning，跳过构建并放行 | 记录 warning，不 promote |
+| `image`：非 NPU | 1. 新增 Dockerfile; 2. 修改 Dockerfile; 3. 删除 Dockerfile; 4. 重命名 Dockerfile; 5. 无代码变更 | 纯 Dockerfile 不触发；含文档时跳过测试并放行 | 不触发 | 不触发 |
+| `image`：删除未映射 Dockerfile | 1. 删除未配置的 `docker/npu/Dockerfile*`; 2. 无代码变更 | 纯 Dockerfile 不触发；含文档时跳过测试并放行 | 触发；`deleted_count=1`，跳过构建并放行 | 正常通过，不 promote |
+| `code`：删除 Dockerfile 并清理配置 | 1. 删除已配置的 NPU Dockerfile; 2. 同步删除 `ci_config.yml` 映射和 profile 引用 | 触发；运行完整 PR profile | 触发；`deleted_count=1`，跳过构建并放行 | 正常通过，不 promote |
+| 删除或重命名后配置未同步 | 1. 已配置 NPU Dockerfile 被删除或改名; 2. `ci_config.yml` 仍引用旧路径 | 含代码时配置加载失败 | `Select images` 加载配置失败 | 配置加载失败 |
+| `mixed`：已配置 NPU + 代码 | 1. 修改已配置的 `docker/npu/Dockerfile*`; 2. 或新增 Dockerfile 并在 `ci_config.yml` 中补充映射; 3. 同时修改代码 | 触发；仅执行其余未变化配置镜像的用例 | 触发；构建并测试该变动 image | promote 该已测试 image |
+| `mixed`：重命名并同步配置 | 1. 重命名 NPU Dockerfile; 2. 更新 `ci_config.yml` 中的映射和 profile 引用; 3. 可同时修改代码 | 触发；仅执行其余未变化配置镜像的用例 | 触发；构建并测试新镜像 | promote 新镜像 |
+| `mixed`：未映射 NPU + 代码 | 1. 未映射的 `docker/npu/Dockerfile*` 发生变更; 2. 同时修改代码 | 触发；记录 warning，执行全部配置镜像用例 | 触发；记录 warning，跳过构建并放行 | 记录 warning，不 promote |
+| `mixed`：非 NPU + 代码 | 1. CUDA 等其他 Dockerfile 发生变更; 2. 同时修改代码 | 触发；记录 warning，执行全部配置镜像用例 | 不触发 | 不触发 |
+| `mixed`：删除已配置 NPU + 代码 | 1. 删除已配置 NPU Dockerfile; 2. 同时修改代码; 3. 未清理 `ci_config.yml` 映射 | 触发；配置加载失败 | `Select images` 加载配置失败 | 配置加载失败 |
+
+### 其他触发
+
+| 流程 | 触发条件 | 执行内容 |
+|---|---|---|
+| Nightly 定时 | 每天北京时间 `00:17`（UTC `16:17`）由 `schedule` 触发 | 使用 `nightly` profile 复用 `test-pipeline.yml`；运行 `slow` 用例并保存 checkpoint；不构建或 promote 镜像 |
+| Nightly 手动 | `workflow_dispatch` 触发 `nightly.yml` | 同 Nightly 定时 |
+| 镜像手动流程 | `workflow_dispatch` 触发 `image-pipeline.yml`，输入已配置的 Dockerfile | 构建或复用 content tag；执行候选测试；测试通过后 promote 稳定 alias |
+| 合入 `main` | `docker/npu/Dockerfile*` 随 PR 合入 `main` | `image-promote.yml` promote 已配置且存在的镜像；未映射或已删除的 Dockerfile 跳过；配置不一致时失败 |
+| PR Ruff 检查 | 面向 `main` 的 PR 或手动触发 `check-pr-code.yml` | 对实际净变更中的 Python 文件执行 `ruff check`；无 Python 变更时跳过 |
 
 补充说明：
 
-- Fork PR 构建镜像前需带有 `ci:image:build` 标签。
-- 普通代码 PR 的 content tag 未发布时，Plan 失败。
-- `mixed` 按 `image_id` 拆分：已配置的变动镜像由 PR Image 验证，其余镜像由 PR Code 验证。
-- PR Image 只监听 `docker/npu/Dockerfile*`；该目录下未配置的 Dockerfile 会跳过并记录 warning，其他目录不触发 PR Image。
-- `mixed` 中未配置到 `ci_config.yml` 的 Dockerfile 会在 PR Code 产生 warning，不阻塞其他已配置用例。
+- Fork PR 构建镜像前需带有 `ci:image:build` 标签；同仓 PR 不要求。
+- 删除 Dockerfile 时必须同步清理 `ci_config.yml` 中的映射及 profile 引用；否则配置加载失败是预期行为。
+- `mixed` 仅按 `ci_config.yml` 中配置的镜像拆分：发生变更的配置镜像由 PR Image 构建并测试；其余未变化的配置镜像由 PR Code 测试。
+- 纯 Dockerfile 变更不触发 `pr-code.yml`；同时修改文档时，`pr-code.yml` 会触发，但 `image` 和 `docs_only` 场景不会运行测试用例。
+- 镜像 PR 在 fork 上通过 `ci:image:build` 标签授权；添加其他标签时，`approval` 及后续流程会被跳过，不会重新构建或测试镜像。
 
 ## 执行域
 
@@ -159,13 +188,13 @@ PR 与 Nightly 的执行差异：
 
 ### 镜像标签与别名
 
-镜像内容使用不可变 content tag，稳定 alias 指向已验证版本：
+镜像内容使用不可变 content tag，稳定 alias 指向当前发布版本：
 
 | 字段 | 内容 | 说明 |
 |---|---|---|
 | `alias` | `cann9.2.1-a3-base` | 稳定发布 tag；`alias_prefix` 为去掉 `-base` 的前缀 |
-| `content_hash` | `sha256(canonical_json({"dockerfile": source, "platform": platform}))` | 仅覆盖 Dockerfile 原文和 platform，不含 `ci_build_args`、publish alias 或临时注入内容 |
-| `content_tag` | `<alias_prefix>-<content_hash[:12]>` | 对应具体 Dockerfile 内容的不可变 tag |
+| `content_hash` | `"sha256:" + sha256(canonical_json({"dockerfile": source, "platform": platform}))` | 仅覆盖 Dockerfile 原文和 platform，不含 `ci_build_args`、publish alias 或临时注入内容 |
+| `content_tag` | `<alias_prefix>-<content_hash_hex[:12]>` | 对应具体 Dockerfile 内容的不可变 tag；`content_hash_hex` 为 `content_hash` 去掉 `sha256:` 后的裸 hex |
 | `content_ref` | `<repository>:<content_tag>` | 构建或查询 content tag 的完整引用 |
 | `digest` | `sha256:<64 hex>` | registry manifest digest；执行时固定为 `<repository>@<digest>` |
 
@@ -180,14 +209,15 @@ PR 与 Nightly 的执行差异：
 |---|---|---|---|
 | `image plan` | Dockerfile 变更 | 镜像 matrix | 选择 `ci_config.yml` 中映射的镜像 |
 | `image build` | `ImageSpec` | digest-pinned `ResolvedImage` | 复用或构建 content tag；`--force` 时重建 |
-| `image promote` | 已验证 digest | 稳定 alias | 写入 alias 并回读 manifest 校验 |
+| `image promote` | 目标 digest | 稳定 alias | 写入 alias 并回读 manifest 校验 |
 
-候选测试由执行域完成；镜像域只对测试通过的 digest 执行 promote。
-
+候选测试由执行域完成。手动 `image-pipeline.yml` 只在候选测试成功后 promote；
+合入 `main` 的 push promote 不重新测试，也不再校验测试产物，依赖 PR 阶段的
+`image-gate` 已通过。
 
 ## 约束与检查
 
 - `check-pr-code.yml` 在 PR 和手动触发时，对变更的 Python 文件执行 `ruff check`；
   `ruff format --check` 暂未启用。
-- Workflow 不解析 `ci_config.yml`，也不自行选择测试或计算 runner，只执行 Planner
-  生成的 Job 索引。
+- Workflow 不直接解析 `ci_config.yml`；镜像路由和测试选择分别通过 `ci image plan`
+  与 Planner 完成，执行阶段只消费生成的 Plan 和 Job 索引。
