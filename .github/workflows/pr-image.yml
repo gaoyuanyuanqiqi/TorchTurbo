@@ -78,8 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(vars.CI_IMAGE_MAX_PARALLEL || '3') }}
-      matrix:
-        include: ${{ fromJSON(needs.dispatch.outputs.image_jobs) }}
+      matrix: ${{ fromJSON(needs.dispatch.outputs.image_jobs) }}
     uses: ./.github/workflows/image-pipeline.yml
     with:
       image_id: ${{ matrix.image_id }}
