@@ -129,7 +129,7 @@ PR 与 Nightly 的执行差异：
 | PR | `code` | 1. 代码新增; 修改; 删除（可带文档; 无 Dockerfile 新增或修改）<br>2. 删除 Dockerfile + 代码（可带文档） | 1. 运行完整 PR profile<br>2. 含 Dockerfile 删除时，由 PR Image 校验删除计数 |
 | PR | `image` | 1. NPU Dockerfile 新增（可带文档; 无代码变更）<br>2. NPU Dockerfile 修改（可带文档; 无代码变更）<br>3. 仅删除 Dockerfile | 1. 已配置镜像：构建并验证候选镜像<br>2. 未配置 NPU Dockerfile：跳过并记录 warning<br>3. 仅删除：只校验删除计数 |
 | PR | `mixed` | 1. Dockerfile 新增 + 代码（可带文档）<br>2. Dockerfile 修改 + 代码（可带文档） | 1. PR Code 运行 PR profile（排除已配置的变动镜像）<br>2. 含变动 NPU Dockerfile 时，PR Image 构建并验证对应镜像 |
-| PR | 合入 `main` | Dockerfile 变更随 PR 合入 `main` | 将已验证 digest promote 到稳定 alias |
+| PR | 合入 `main` | NPU Dockerfile 变更随 PR 合入 `main` | 仅将已配置且已验证的镜像 promote 到稳定 alias；未配置 Dockerfile 跳过 |
 | Nightly | 定时 | 1. 每天 `00:17`（UTC `16:17`）<br>2. 由 `schedule` 触发 | 使用 `nightly` profile 复用测试流程，不构建或 promote 镜像 |
 | Nightly | 手动 | 由 `workflow_dispatch` 触发 | 同定时任务 |
 

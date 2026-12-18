@@ -61,13 +61,12 @@ jobs:
 
       - name: Select changed images
         id: images
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           changed="$RUNNER_TEMP/changed.txt"
+          base=$(git rev-parse HEAD^1)
           git diff --name-only --no-renames \
-            "$BASE_SHA...HEAD" > "$changed"
+            "$base...HEAD" > "$changed"
           python3 -m ci image plan \
             --changed-files "$changed" \
             --allow-unmapped

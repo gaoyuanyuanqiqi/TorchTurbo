@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "docker/**/Dockerfile*"
+      - "docker/npu/Dockerfile*"
   workflow_call:
     inputs:
       image_id:
@@ -49,7 +49,9 @@ jobs:
           changed="$RUNNER_TEMP/changed.txt"
           git diff --name-only --no-renames \
             "$BASE_SHA...$HEAD_SHA" > "$changed"
-          python3 -m ci image plan --changed-files "$changed"
+          python3 -m ci image plan \
+            --changed-files "$changed" \
+            --allow-unmapped
 
       - name: Log in to SWR
         if: github.event_name != 'push' || steps.images.outputs.images != ''
@@ -78,14 +80,20 @@ jobs:
         env:
           IMAGES: ${{ steps.images.outputs.images }}
           DELETED_COUNT: ${{ steps.images.outputs.deleted_count || '0' }}
+          UNMAPPED_COUNT: ${{ steps.images.outputs.unmapped_count || '0' }}
+          UNMAPPED: ${{ steps.images.outputs.unmapped || '' }}
         run: |
           set -euo pipefail
+          if [ "$UNMAPPED_COUNT" -gt 0 ]; then
+            echo "::warning::Unmapped Dockerfiles skipped during promotion: $UNMAPPED"
+            echo "Skipped unmapped Dockerfiles: $UNMAPPED" >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ -z "$IMAGES" ]; then
-            if [ "$DELETED_COUNT" -gt 0 ]; then
-              echo "No images to promote; Dockerfile deletion only."
+            if [ "$DELETED_COUNT" -gt 0 ] || [ "$UNMAPPED_COUNT" -gt 0 ]; then
+              echo "No configured images to promote."
               exit 0
             fi
-            echo "::error::no image was selected"
+            echo "::error::no configured image was selected"
             exit 1
           fi
           IFS=',' read -ra image_ids <<< "$IMAGES"
