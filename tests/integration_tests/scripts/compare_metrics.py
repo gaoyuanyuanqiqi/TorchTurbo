@@ -1,4 +1,4 @@
-"""Extract per-step TensorBoard metrics and compare or explicitly update golden."""
+"""Extract TensorBoard metrics, compare or update golden, and render a report."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from typing import Any
 import yaml
 
 SNAPSHOT_KEYS = {"METRICS", "TRAIN_ARGS"}
+METRICS_REPORT_FILENAME = "metrics-report.md"
 
 
 def read_snapshot(run_dir: Path) -> dict[str, Any]:
@@ -88,6 +89,27 @@ def extract_metrics(
     return metrics
 
 
+def _tolerance(tag: str, case: dict[str, Any]) -> tuple[float, float]:
+    tolerance = case["METRICS"][tag]
+    if set(tolerance) != {"atol", "rtol"}:
+        raise ValueError(f"{tag}: specify atol and rtol")
+    atol, rtol = tolerance["atol"], tolerance["rtol"]
+    if any(not math.isfinite(value) or value < 0 for value in (atol, rtol)):
+        raise ValueError(f"{tag}: tolerances must be finite and nonnegative")
+    return atol, rtol
+
+
+def _passes(actual: float, reference: float, atol: float, rtol: float) -> bool:
+    return abs(actual - reference) <= atol + rtol * abs(reference)
+
+
+def error_percent(actual: float, reference: float) -> float | None:
+    """Return relative error as a percentage, or None when the baseline is zero."""
+    if reference == 0:
+        return None
+    return abs(actual - reference) / abs(reference) * 100.0
+
+
 def compare_metrics(
     actual: dict[str, dict[str, float]],
     golden: dict[str, dict[str, float]],
@@ -97,12 +119,8 @@ def compare_metrics(
     validate_metrics(actual, case)
     validate_metrics(golden, case)
     failures = []
-    for tag, tolerance in case["METRICS"].items():
-        if set(tolerance) != {"atol", "rtol"}:
-            raise ValueError(f"{tag}: specify atol and rtol")
-        atol, rtol = tolerance["atol"], tolerance["rtol"]
-        if any(not math.isfinite(value) or value < 0 for value in (atol, rtol)):
-            raise ValueError(f"{tag}: tolerances must be finite and nonnegative")
+    for tag in case["METRICS"]:
+        atol, rtol = _tolerance(tag, case)
         actual_steps = set(actual[tag])
         golden_steps = set(golden[tag])
         if actual_steps != golden_steps:
@@ -116,7 +134,7 @@ def compare_metrics(
             value, reference = actual[tag][step], golden[tag][step]
             error = abs(value - reference)
             allowed = atol + rtol * abs(reference)
-            if error > allowed:
+            if not _passes(value, reference, atol, rtol):
                 failures.append(
                     f"{tag} step={step}: actual={value:.12g}, golden={reference:.12g}, "
                     f"abs_error={error:.12g}, allowed={allowed:.12g}"
@@ -124,10 +142,142 @@ def compare_metrics(
     return failures
 
 
+def _format_percent(value: float | None) -> str:
+    return "N/A" if value is None else f"{value:.6g}%"
+
+
+def _case_name(run_dir: Path, golden_path: Path) -> str:
+    cases_root = Path(__file__).resolve().parents[1] / "test_cases"
+    try:
+        relative = golden_path.parent.relative_to(cases_root)
+    except ValueError:
+        return run_dir.parent.name
+    return relative.as_posix() if relative != Path(".") else run_dir.parent.name
+
+
+def render_metrics_report(
+    actual: dict[str, dict[str, float]],
+    golden: dict[str, dict[str, float]] | None,
+    case: dict[str, Any],
+    *,
+    case_name: str,
+    golden_name: str,
+    update_golden: bool = False,
+    failures: list[str] | None = None,
+) -> str:
+    """Render per-step comparisons for logs and the GitHub step summary."""
+    if not update_golden:
+        if golden is None:
+            raise ValueError("golden metrics are required when comparing")
+        if failures is None:
+            failures = compare_metrics(actual, golden, case)
+
+    metric_sections: list[list[str]] = []
+    max_error: tuple[float, str, str] | None = None
+    passed_points = 0
+    total_points = 0
+    for tag in case["METRICS"]:
+        actual_points = actual.get(tag, {})
+        atol, rtol = _tolerance(tag, case)
+        if update_golden:
+            steps = sorted(actual_points, key=int)
+            lines_for_metric = [
+                f"### {tag}",
+                "",
+                f"Threshold: `atol={atol:.12g}`, `rtol={rtol:.12g}`",
+                "",
+                "| Step | Actual |",
+                "| ---: | ---: |",
+            ]
+            lines_for_metric += [
+                f"| {step} | {actual_points[step]:.12g} |" for step in steps
+            ]
+            metric_sections.append(lines_for_metric)
+            continue
+
+        assert golden is not None
+        golden_points = golden.get(tag, {})
+        steps = sorted(actual_points.keys() | golden_points.keys(), key=int)
+        total_points += len(steps)
+        lines_for_metric = [
+            f"### {tag}",
+            "",
+            f"Threshold: `atol={atol:.12g}`, `rtol={rtol:.12g}`",
+            "",
+            "| Step | Actual | Golden | Error (%) | Result |",
+            "| ---: | ---: | ---: | ---: | :---: |",
+        ]
+
+        for step in steps:
+            value = actual_points.get(step)
+            reference = golden_points.get(step)
+            if value is None:
+                assert reference is not None
+                lines_for_metric.append(
+                    f"| {step} | - | {reference:.12g} | N/A | MISSING |"
+                )
+                continue
+            if reference is None:
+                lines_for_metric.append(
+                    f"| {step} | {value:.12g} | - | N/A | EXTRA |"
+                )
+                continue
+
+            percent = error_percent(value, reference)
+            passed = _passes(value, reference, atol, rtol)
+            if passed:
+                passed_points += 1
+            if percent is not None and (
+                max_error is None or percent > max_error[0]
+            ):
+                max_error = (percent, tag, step)
+            lines_for_metric.append(
+                f"| {step} | {value:.12g} | {reference:.12g} | "
+                f"{_format_percent(percent)} | {'PASS' if passed else 'FAIL'} |"
+            )
+        metric_sections.append(lines_for_metric)
+
+    if not update_golden:
+        result = (
+            f"- Result: **{'PASS' if not failures else 'FAIL'}** "
+            f"({passed_points}/{total_points})"
+        )
+    else:
+        result = "- Result: **BASELINE UPDATED**"
+    lines = [
+        f"## Integration Metrics: {case_name}",
+        "",
+        result,
+        f"- Golden: `{golden_name}`",
+    ]
+    if not update_golden:
+        lines += [
+            "- Error (%): `abs(actual - golden) / abs(golden) * 100`",
+            "- Tolerance: `abs(actual - golden) <= atol + rtol * abs(golden)`",
+        ]
+        if max_error is None:
+            lines.append("- Max error: N/A")
+        else:
+            lines.append(
+                f"- Max error: {_format_percent(max_error[0])} "
+                f"({max_error[1]}, step {max_error[2]})"
+            )
+
+    for section in metric_sections:
+        lines += ["", *section]
+    return "\n".join(lines) + "\n"
+
+
+def _emit_report(run_dir: Path, report: str) -> None:
+    (run_dir / METRICS_REPORT_FILENAME).write_text(report, encoding="utf-8")
+    print(report, end="", flush=True)
+
+
 def process_run(run_dir: Path, golden_path: Path, update_golden: bool = False) -> None:
     """Compare or update golden after the caller confirms training succeeded."""
     case = read_snapshot(run_dir)
     actual = extract_metrics(run_dir / "tensorboard", case)
+    case_name = _case_name(run_dir, golden_path)
     # Validate tolerances even when updating rather than comparing.
     compare_metrics(actual, actual, case)
     if update_golden:
@@ -168,10 +318,28 @@ def process_run(run_dir: Path, golden_path: Path, update_golden: bool = False) -
             os.replace(temporary_path, golden_path)
         finally:
             temporary_path.unlink(missing_ok=True)
+        report = render_metrics_report(
+            actual,
+            None,
+            case,
+            case_name=case_name,
+            golden_name=golden_path.name,
+            update_golden=True,
+        )
+        _emit_report(run_dir, report)
         print(f"Golden updated: {golden_path} (baseline update, not a regression pass)")
         return
     golden = json.loads(golden_path.read_text())
     failures = compare_metrics(actual, golden["metrics"], case)
+    report = render_metrics_report(
+        actual,
+        golden["metrics"],
+        case,
+        case_name=case_name,
+        golden_name=golden_path.name,
+        failures=failures,
+    )
+    _emit_report(run_dir, report)
     if failures:
         raise ValueError("Regression failed:\n" + "\n".join(failures))
     print(

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ from ...contracts.planner_contract import (
 from ...tools.json_io import canonical_json, write_json
 
 FAILED_STATUSES = ("failed", "infra_error", "cancelled")
+METRICS_REPORT_FILENAME = "metrics-report.md"
 
 
 @dataclass(frozen=True)
@@ -186,7 +188,27 @@ def _load_results(path: Path | None) -> list[JobResult]:
     raise ContractError(f"results path does not exist: {path}")
 
 
-def render_summary(decision: GateDecision) -> str:
+def _load_metrics_reports(path: Path | None) -> list[str]:
+    if path is None:
+        return []
+    if path.is_file():
+        report = (
+            path
+            if path.name == METRICS_REPORT_FILENAME
+            else path.with_name(METRICS_REPORT_FILENAME)
+        )
+        return [report.read_text(encoding="utf-8")] if report.is_file() else []
+    if path.is_dir():
+        return [
+            report.read_text(encoding="utf-8")
+            for report in sorted(path.rglob(METRICS_REPORT_FILENAME))
+        ]
+    raise ContractError(f"results path does not exist: {path}")
+
+
+def render_summary(
+    decision: GateDecision, metrics_reports: Sequence[str] = ()
+) -> str:
     summary = decision.summary
     lines = [
         f"## CI Gate: {decision.status}", "",
@@ -201,6 +223,8 @@ def render_summary(decision: GateDecision) -> str:
             target = failure.get("job_id") or failure.get("task_id") or failure.get("path") or ""
             prefix = f"`{target}`: " if target else ""
             lines.append(f"- `{failure['code']}`: {prefix}{failure['detail']}")
+    for report in metrics_reports:
+        lines += ["", "---", "", report.rstrip()]
     return "\n".join(lines) + "\n"
 
 
@@ -211,13 +235,14 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--output", default="")
     parser.add_argument("--summary", default="")
     args = parser.parse_args(argv)
+    metrics_reports: list[str] = []
     try:
         output = load_planner_output(Path(args.plan))
         if output.status == "ready":
             assert output.plan is not None
-            decision = decide_plan(
-                output.plan, _load_results(Path(args.results) if args.results else None)
-            )
+            results_path = Path(args.results) if args.results else None
+            decision = decide_plan(output.plan, _load_results(results_path))
+            metrics_reports = _load_metrics_reports(results_path)
         else:
             decision = decide_planner_output(output)
     except (ContractError, OSError) as exc:
@@ -229,7 +254,7 @@ def main(argv: list[str]) -> int:
         print(canonical_json(decision.to_dict()))
     if args.summary:
         with Path(args.summary).open("a", encoding="utf-8") as summary:
-            summary.write(render_summary(decision))
+            summary.write(render_summary(decision, metrics_reports))
     return 0 if decision.status == "passed" else 1
 
 
