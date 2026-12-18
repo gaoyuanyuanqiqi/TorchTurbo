@@ -1,7 +1,7 @@
 # TorchTurbo CI 架构
 
 > 状态：当前实现
-> 范围：`.github/workflows/*.yml`、`scripts/ci`
+> 范围：`.github/workflows/*.yml`、`scripts/cicd`
 > 更新日期：2026-12-18
 
 ## 概览
@@ -28,7 +28,7 @@ flowchart TD
     Changes -->|"docker/npu/Dockerfile*"| ImageWF["pr-image.yml<br/>pull_request_target"]
 
     subgraph CodePath["PR Code"]
-        CodeWF --> Classify["ci classify"]
+        CodeWF --> Classify["cicd classify"]
         Classify -->|"code"| Full["test-pipeline.yml<br/>完整 PR profile"]
         Classify -->|"mixed"| Remaining["test-pipeline.yml<br/>PR profile 排除已配置的变动镜像"]
         Classify -->|"docs_only"| CodeGate["pr-code-gate"]
@@ -80,7 +80,7 @@ flowchart TD
 ├── image-promote.yml            # 合入 main 后更新稳定 alias
 └── check-pr-code.yml            # Python 变更 Ruff 检查
 
-scripts/ci/
+scripts/cicd/
 ├── __main__.py, cli.py          # CLI 入口与子命令
 ├── config/                      # ci_config.yml 与 Python依赖
 ├── contracts/                   # Plan、结果和镜像契约
@@ -219,5 +219,5 @@ PR 路由使用 checkout 后的 `HEAD^1...HEAD` 净变更。`pr-code.yml` 只有
 
 - `check-pr-code.yml` 在 PR 和手动触发时，对变更的 Python 文件执行 `ruff check`；
   `ruff format --check` 暂未启用。
-- Workflow 不直接解析 `ci_config.yml`；镜像路由和测试选择分别通过 `ci image plan`
+- Workflow 不直接解析 `ci_config.yml`；镜像路由和测试选择分别通过 `cicd image plan`
   与 Planner 完成，执行阶段只消费生成的 Plan 和 Job 索引。

@@ -94,7 +94,7 @@ jobs:
           if [ -n "$IMAGE_BINDING" ]; then
             args+=(--image-binding "$IMAGE_BINDING")
           fi
-          python3 -m ci plan "${args[@]}"
+          python3 -m cicd plan "${args[@]}"
 
       - name: Upload plan
         if: always()
@@ -139,7 +139,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ci-result"
-          python3 -m ci execute \
+          python3 -m cicd execute \
             --plan "$RUNNER_TEMP/ci-plan/plan.json" \
             --job-id "${{ matrix.job_id }}" \
             --output "$RUNNER_TEMP/ci-result/job-result.json" \
@@ -190,7 +190,7 @@ jobs:
           set -euo pipefail
           export PYTHONPATH="$GITHUB_WORKSPACE/scripts${PYTHONPATH:+:$PYTHONPATH}"
           mkdir -p "$RUNNER_TEMP/ci-result"
-          python3 -m ci execute \
+          python3 -m cicd execute \
             --plan "$RUNNER_TEMP/ci-plan/plan.json" \
             --job-id "${{ matrix.job_id }}" \
             --output "$RUNNER_TEMP/ci-result/job-result.json" \
@@ -243,7 +243,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ci-results"
-          python3 -m ci gate \
+          python3 -m cicd gate \
             --plan "$PLAN" \
             --results "$RESULTS" \
             --output "$DECISION" \

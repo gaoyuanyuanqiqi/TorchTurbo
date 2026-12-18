@@ -21,4 +21,4 @@ runs:
       run: |
         set -euo pipefail
         python3 -m pip install --quiet --disable-pip-version-check --no-cache-dir \
-          -r scripts/ci/config/requirements-ci.txt
+          -r scripts/cicd/config/requirements-ci.txt

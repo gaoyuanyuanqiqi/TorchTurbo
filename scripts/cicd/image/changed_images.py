@@ -42,7 +42,7 @@ def select_changed_images(
         raise ImageError(
             "changed Dockerfiles are not mapped to "
             "platforms.*.images.*.build.dockerfile "
-            "in scripts/ci/config/ci_config.yml: " + ", ".join(unmatched)
+            "in scripts/cicd/config/ci_config.yml: " + ", ".join(unmatched)
         )
     changed = {normalize_repo_path(value) for value in changed_files}
     changed.discard("")

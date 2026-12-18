@@ -73,7 +73,7 @@ jobs:
         run: |
           set -euo pipefail
           args=(
-            python3 -m ci image build
+            python3 -m cicd image build
             --output "$RUNNER_TEMP/image-result.json"
           )
           if [ -n "$DOCKERFILE" ]; then

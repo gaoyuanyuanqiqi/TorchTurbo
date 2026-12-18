@@ -13,7 +13,7 @@ from ...contracts.planner_contract import IntegrationSpec, Job, PytestSpec
 from .runtime.venv_manager import Venv
 
 TRANSIENT_DIRS = ("training", "initial_checkpoint", "tensorboard")
-MODEL_DATASET_DIR = Path("scripts/ci/execution/consumer/runtime")
+MODEL_DATASET_DIR = Path("scripts/cicd/execution/consumer/runtime")
 
 
 def pytest_command(venv: Venv, spec: PytestSpec, junit: Path) -> list[str]:

@@ -26,11 +26,11 @@ platforms:
 
 venvs:
   default:
-    requirements: [scripts/ci/config/envs/default.txt]
+    requirements: [scripts/cicd/config/envs/default.txt]
   llamafactory_v0:
-    requirements: [scripts/ci/config/envs/llamafactory_v0.txt]
+    requirements: [scripts/cicd/config/envs/llamafactory_v0.txt]
   msswift:
-    requirements: [scripts/ci/config/envs/msswift.txt]
+    requirements: [scripts/cicd/config/envs/msswift.txt]
     overrides: ["datasets==5.0.1"]
 
 tests:

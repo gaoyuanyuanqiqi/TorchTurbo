@@ -45,14 +45,14 @@ jobs:
           git diff --name-only --no-renames \
             "$base...HEAD" > "$changed"
           change_mode=$(
-            python3 -m ci classify \
+            python3 -m cicd classify \
               --changed-files "$changed"
           )
 
           printf 'change_mode=%s\n' "$change_mode" >> "$GITHUB_OUTPUT"
           printf 'change_mode=%s\n' "$change_mode" >> "$GITHUB_STEP_SUMMARY"
           if [ "$change_mode" = mixed ]; then
-            python3 -m ci image plan \
+            python3 -m cicd image plan \
               --changed-files "$changed" \
               --allow-unmapped \
               --output "$RUNNER_TEMP/image-plan.json"

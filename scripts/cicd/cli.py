@@ -25,7 +25,7 @@ from .tools.repository import repository_root
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python3 -m ci",
+        prog="python3 -m cicd",
         description=__doc__,
     )
     commands = parser.add_subparsers(dest="command", required=True)

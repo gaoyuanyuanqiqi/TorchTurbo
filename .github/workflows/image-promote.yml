@@ -49,7 +49,7 @@ jobs:
           changed="$RUNNER_TEMP/changed.txt"
           git diff --name-only --no-renames \
             "$BASE_SHA...$HEAD_SHA" > "$changed"
-          python3 -m ci image plan \
+          python3 -m cicd image plan \
             --changed-files "$changed" \
             --allow-unmapped
 
@@ -71,7 +71,7 @@ jobs:
           DIGEST: ${{ inputs.digest }}
         run: |
           set -euo pipefail
-          python3 -m ci image promote \
+          python3 -m cicd image promote \
             --image "$IMAGE_ID" \
             --digest "$DIGEST"
 
@@ -100,14 +100,14 @@ jobs:
           digests=()
           for image_id in "${image_ids[@]}"; do
             digest=$(
-              python3 -m ci image promote \
+              python3 -m cicd image promote \
                 --image "$image_id" \
                 --dry-run
             )
             digests+=("$digest")
           done
           for index in "${!image_ids[@]}"; do
-            python3 -m ci image promote \
+            python3 -m cicd image promote \
               --image "${image_ids[$index]}" \
               --digest "${digests[$index]}"
           done

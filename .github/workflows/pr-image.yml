@@ -67,7 +67,7 @@ jobs:
           base=$(git rev-parse HEAD^1)
           git diff --name-only --no-renames \
             "$base...HEAD" > "$changed"
-          python3 -m ci image plan \
+          python3 -m cicd image plan \
             --changed-files "$changed" \
             --allow-unmapped
 
