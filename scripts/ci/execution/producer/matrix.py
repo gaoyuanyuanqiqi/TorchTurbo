@@ -14,7 +14,7 @@ def matrix_outputs(plan: ExecutionPlan) -> dict[str, list[dict[str, Any]]]:
     for job in plan.jobs:
         item = {
             "job_id": job.id,
-            "display_name": job.id,
+            "display_name": f"[{job.runtime.device.upper()}] {job.id}",
             "image_ref": job.runtime.image.ref,
             "device": job.runtime.device,
             "target": job.runtime.target,

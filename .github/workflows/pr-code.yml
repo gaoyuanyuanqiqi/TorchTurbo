@@ -68,7 +68,7 @@ jobs:
           echo "::warning::Dockerfiles not configured in ci_config.yml were ignored: $UNMAPPED"
 
   test-pipeline:
-    name: Test Pipeline
+    name: Tests
     needs: dispatch
     if: |
       needs.dispatch.outputs.change_mode == 'code' ||
