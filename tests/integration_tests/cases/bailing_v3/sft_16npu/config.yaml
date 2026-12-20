@@ -49,7 +49,7 @@ TRAIN_ARGS:
   packing_length: 4096
   packing_num_proc: 1
   dataset_num_proc: 96
-  dataloader_num_workers: 4
+  dataloader_num_workers: 1
   load_from_cache_file: true
   split_dataset_ratio: 0.0
   logging_strategy: steps
