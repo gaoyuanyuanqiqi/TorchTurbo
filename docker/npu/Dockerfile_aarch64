@@ -1,6 +1,12 @@
 # Use the CANN 9.2.1 runtime for Ascend A3 on openEuler with Python 3.11.
 FROM quay.io/ascend/cann:9.2.1-a3-openeuler24.03-py3.11
 
+# Declare build args up front so they remain in scope across layers
+# and keep layer caching deterministic.
+ARG PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple
+ARG MAX_JOBS=8
+ENV PIP_NO_CACHE_DIR=1
+
 # Install build tools, tmux, NFS utilities, ossutil, and installation dependencies.
 RUN dnf install -y \
         ca-certificates \
@@ -24,15 +30,13 @@ RUN curl -fsSL https://gosspublic.alicdn.com/ossutil/install.sh \
     && rm -f /tmp/install-ossutil.sh
 
 # Use a public PyPI mirror for packages without an explicit index.
-ARG PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple
 # Install Ascend NPU packages and configure custom operators.
-RUN pip install triton==3.5.0
-RUN pip install triton-ascend==3.2.2.post2 \
+RUN pip install --no-cache-dir triton==3.5.0
+RUN pip install --no-cache-dir triton-ascend==3.2.2.post2 \
         --index-url=https://repo.huaweicloud.com/ascend/repos/pypi \
         --extra-index-url=https://repo.huaweicloud.com/repository/pypi/simple
-RUN pip install torch_npu==2.10.0.post7
+RUN pip install --no-cache-dir torch_npu==2.10.0.post7
 # Build Ascend SHMEM v1.8.0 with A2/A3 RDMA support.
-ARG MAX_JOBS=8
 ENV SHMEM_HOME_PATH=/usr/local/Ascend/shmem
 ENV LD_LIBRARY_PATH=${SHMEM_HOME_PATH}/shmem/lib:${LD_LIBRARY_PATH}
 RUN bash -c "source /usr/local/Ascend/ascend-toolkit/set_env.sh \
@@ -52,7 +56,7 @@ RUN bash -c "source /usr/local/Ascend/ascend-toolkit/set_env.sh \
 RUN git clone https://github.com/fla-org/flash-linear-attention.git /tmp/flash-linear-attention \
     && git -C /tmp/flash-linear-attention checkout 954438d1 \
     && sed -i 's/^__version__ = "0.6.0"$/__version__ = "0.6.0+main.954438d1"/' /tmp/flash-linear-attention/fla/__init__.py \
-    && pip install "transformers==5.23.0" /tmp/flash-linear-attention \
+    && pip install --no-cache-dir "transformers==5.23.0" /tmp/flash-linear-attention \
     && rm -rf /tmp/flash-linear-attention
 # Disable mimalloc to avoid MADV_FREE reclaiming DMA-written pages.
 # Patch PyTorch's AArch64 default so USE_MIMALLOC=OFF takes effect.
@@ -60,12 +64,12 @@ RUN git clone --branch v2.10.0 --depth 1 --recurse-submodules --shallow-submodul
         https://github.com/pytorch/pytorch.git /tmp/pytorch \
     && cd /tmp/pytorch \
     && sed -i 's/if(WIN32 OR (CPU_AARCH64 AND NOT APPLE))/if(WIN32)/' CMakeLists.txt \
-    && pip install -r requirements-build.txt wheel "numpy==2.0.2" \
+    && pip install --no-cache-dir -r requirements-build.txt wheel "numpy==2.0.2" \
     && USE_CUDA=0 USE_ROCM=0 USE_MPS=0 USE_XPU=0 \
         USE_MIMALLOC=OFF BUILD_TEST=0 BLAS=OpenBLAS \
         PYTORCH_BUILD_VERSION=2.10.0+cpu.nomimalloc PYTORCH_BUILD_NUMBER=1 \
         python setup.py bdist_wheel \
-    && pip install dist/torch-*.whl --force-reinstall --no-deps \
+    && pip install --no-cache-dir dist/torch-*.whl --force-reinstall --no-deps \
     && cd / \
     && rm -rf /tmp/pytorch
 # Build fla-npu v26.10.0-feature for Ascend A3 from source
@@ -80,7 +84,7 @@ RUN bash -c "source /usr/local/Ascend/ascend-toolkit/set_env.sh \
     && cd / \
     && rm -rf /tmp/flash-linear-attention-npu"
 # Install other packages
-RUN pip install py-spy==0.4.2
+RUN pip install --no-cache-dir py-spy==0.4.2
 
 # Configure shell startup and SSH access.
 RUN rm -f /etc/profile.d/system-info.sh /etc/motd
