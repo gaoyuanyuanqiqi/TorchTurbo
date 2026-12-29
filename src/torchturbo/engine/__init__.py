@@ -53,6 +53,7 @@ from .config import (
     OptimizerConfig,
     ParameterGroup,
     QKClipConfig,
+    RoutingReplayMode,
     RuntimeConfig,
     build_from_args,
 )
@@ -108,6 +109,7 @@ __all__ = [
     "OptimizerConfig",
     "ParameterGroup",
     "QKClipConfig",
+    "RoutingReplayMode",
     "RuntimeConfig",
     # Engine
     "BaseBackend",
