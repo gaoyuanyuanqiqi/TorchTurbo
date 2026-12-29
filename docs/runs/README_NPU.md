@@ -301,3 +301,5 @@ DATASET=/datasets/AM-Thinking-v1-Distilled/science.jsonl \
     MODEL=/models/Ling-3.0-flash OUTPUT_DIR=/torchturbo/output \
     bash scripts/runs/bailing_v3/swift_sft.sh
 ```
+
+<!-- docs-only CI validation marker: PR routing test -->
