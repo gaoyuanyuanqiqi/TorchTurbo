@@ -1,8 +1,8 @@
-"""Build device availability checks for the job venv."""
+"""Build device availability checks for the job interpreter."""
 
 from __future__ import annotations
 
-from pathlib import Path
+import sys
 
 _PROBE_CODE = {
     "cpu": "import torch",
@@ -17,5 +17,5 @@ _PROBE_CODE = {
 }
 
 
-def probe_command(python: Path, device: str) -> list[str]:
-    return [str(python), "-c", _PROBE_CODE[device]]
+def probe_command(device: str) -> list[str]:
+    return [sys.executable, "-c", _PROBE_CODE[device]]

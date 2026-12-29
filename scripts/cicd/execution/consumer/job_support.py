@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import os
 import shlex
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from ...contracts.executor_contract import TaskEvidence
 from ...contracts.planner_contract import IntegrationSpec, Job, PytestSpec
-from .runtime.venv_manager import Venv
+from .runtime.environment import task_environment
 
-def pytest_command(venv: Venv, spec: PytestSpec, junit: Path) -> list[str]:
+
+def pytest_command(spec: PytestSpec, junit: Path) -> list[str]:
     args = shlex.split(os.environ.get("PYTEST_ARGS", "-v --durations=20"))
     options = ["--continue-on-collection-errors", f"--junitxml={junit}"]
     if spec.pytest_marker:
         options += ["-m", spec.pytest_marker]
-    return [str(venv.python), "-m", "pytest", *args, *options, *spec.paths]
+    return [sys.executable, "-m", "pytest", *args, *options, *spec.paths]
 
 
 def _suites(path: Path) -> list[ET.Element]:
@@ -45,7 +47,6 @@ def pytest_evidence(path: Path) -> TaskEvidence:
 
 
 def integration_command(
-    venv: Venv,
     spec: IntegrationSpec,
     job: Job,
     *,
@@ -56,7 +57,7 @@ def integration_command(
     options += ["--path", spec.case_id, "--skip-install", *spec.runner_args]
     wrapper = root / "scripts/cicd/execution/consumer/runtime/integration_runner.py"
     return [
-        str(venv.python),
+        sys.executable,
         str(wrapper),
         "--asset-root",
         str(root),
@@ -74,9 +75,7 @@ def integration_command(
     ]
 
 
-def integration_environment(venv: Venv, root: Path) -> dict[str, str]:
-    env = venv.environment()
-    env["PYTHONPATH"] = os.pathsep.join(
-        value for value in (str(root), env.get("PYTHONPATH")) if value
-    )
+def integration_environment(root: Path) -> dict[str, str]:
+    env = task_environment()
+    env["PYTHONPATH"] = str(root)
     return env

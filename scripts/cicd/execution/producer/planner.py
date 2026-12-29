@@ -9,19 +9,19 @@ from dataclasses import dataclass, field, replace
 from ...contracts.base import PROFILE_NAMES, Diagnostic, DiagnosticError
 from ...contracts.image_contract import ResolvedImage
 from ...contracts.planner_contract import (
+    EnvSpec,
     ExecutionPlan,
     IntegrationSpec,
     Job,
     PytestSpec,
     Runtime,
     TestTask,
-    VenvSpec,
     plan_digest,
 )
 from ...image.build_image import resolve_image
 from ...image.image_config import RuntimeImage
 from ...image.registry import RegistryError
-from .config import FRAMEWORK_VENVS, CiConfig, IntegrationCaseConfig, PytestJobConfig
+from .config import FRAMEWORK_ENVS, CiConfig, IntegrationCaseConfig, PytestJobConfig
 
 _DIGEST_REF = re.compile(r"[^@]+@sha256:[0-9a-f]{64}\Z")
 
@@ -59,7 +59,7 @@ class _JobPlan:
     ranks: int
     runner_label: str
     image: RuntimeImage
-    venv_name: str
+    env_name: str
     task: TestTask
 
 
@@ -68,19 +68,19 @@ def slugify(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-") or "job"
 
 
-def _resolve_venv_name(
+def _resolve_env_name(
     config: CiConfig,
     model_type: str | None,
     framework: str | None,
 ) -> str:
-    framework = FRAMEWORK_VENVS.get(framework, framework) if framework else None
+    framework = FRAMEWORK_ENVS.get(framework, framework) if framework else None
     names = (
         f"{model_type}_{framework}" if model_type and framework else "",
         framework,
         model_type,
         "default",
     )
-    return next((name for name in names if name in config.venvs), "default")
+    return next((name for name in names if name in config.envs), "default")
 
 
 def _select_profile(
@@ -230,7 +230,7 @@ def _job_plan(
     kind: str,
     image: RuntimeImage,
     ranks: int,
-    venv_name: str,
+    env_name: str,
     task: PytestSpec | IntegrationSpec,
     timeout: int | None,
 ) -> _JobPlan | None:
@@ -270,7 +270,7 @@ def _job_plan(
         ranks=ranks,
         runner_label=runner_label,
         image=image,
-        venv_name=venv_name,
+        env_name=env_name,
         task=TestTask(f"{job_id}/run", task),
     )
 
@@ -280,7 +280,7 @@ def _materialize_job(
     plan: _JobPlan,
     image: ResolvedImage,
 ) -> Job:
-    venv = config.venvs[plan.venv_name]
+    env = config.envs[plan.env_name]
     target = plan.image.target
     runtime = Runtime(
         config.platforms[target].device,
@@ -289,7 +289,7 @@ def _materialize_job(
         plan.runner_label,
         "--user root",
         image,
-        VenvSpec(plan.venv_name, tuple(venv.requirements), tuple(venv.overrides)),
+        EnvSpec(plan.env_name, tuple(env.requirements), tuple(env.overrides)),
     )
     return Job(plan.id, plan.kind, plan.timeout_minutes, runtime, (plan.task,))
 
@@ -313,7 +313,7 @@ def _pytest_job_plans(
                 kind="pytest",
                 image=selection.image,
                 ranks=definition.ranks,
-                venv_name=definition.venv,
+                env_name=definition.env,
                 task=PytestSpec(tuple(definition.paths), pytest_marker),
                 timeout=config.tests.pytest.timeout_minutes,
             )
@@ -343,7 +343,7 @@ def _integration_job_plans(
                 kind="integration",
                 image=image,
                 ranks=case.ranks,
-                venv_name=_resolve_venv_name(
+                env_name=_resolve_env_name(
                     config,
                     case.model_type,
                     case.framework,

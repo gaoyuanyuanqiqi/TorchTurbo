@@ -134,8 +134,6 @@ jobs:
           path: ${{ runner.temp }}/ci-plan
 
       - name: Execute
-        env:
-          CI_VENV_ROOT: ${{ runner.temp }}/turbo-ci-venv
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ci-result"
@@ -184,8 +182,6 @@ jobs:
           path: ${{ runner.temp }}/ci-plan
 
       - name: Execute
-        env:
-          CI_VENV_ROOT: /tmp/turbo-ci-venv
         run: |
           set -euo pipefail
           export PYTHONPATH="$GITHUB_WORKSPACE/scripts${PYTHONPATH:+:$PYTHONPATH}"

@@ -59,7 +59,7 @@ def _plan_failures(plan: ExecutionPlan) -> list[dict[str, Any]]:
                     path,
                     job.runtime.target,
                     job.runtime.device,
-                    job.runtime.venv.name,
+                    job.runtime.env.name,
                 )
                 if route in routes:
                     failures.append(_failure(

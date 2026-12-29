@@ -24,7 +24,7 @@ from ...image.image_config import (
     build_image_spec,
 )
 
-FRAMEWORK_VENVS = {
+FRAMEWORK_ENVS = {
     "llamafactory_v0": "llamafactory_v0",
     "llamafactory": "llamafactory_v0",
     "msswift": "msswift",
@@ -51,7 +51,7 @@ class PlatformConfig:
 
 
 @dataclass(frozen=True)
-class VenvConfig:
+class EnvConfig:
     requirements: list[str] = field(default_factory=list)
     overrides: list[str] = field(default_factory=list)
 
@@ -59,7 +59,7 @@ class VenvConfig:
 @dataclass(frozen=True)
 class PytestJobConfig:
     id: str
-    venv: str
+    env: str
     ranks: int
     paths: list[str] = field(default_factory=list)
 
@@ -106,7 +106,7 @@ class ProfileSelection:
 @dataclass(frozen=True)
 class CiConfig:
     platforms: dict[str, PlatformConfig]
-    venvs: dict[str, VenvConfig]
+    envs: dict[str, EnvConfig]
     tests: TestsConfig
     profiles: dict[str, list[ProfileSelection]]
     runtime_images: dict[str, RuntimeImage] = field(
@@ -183,12 +183,12 @@ class ConfigReader:
         return replace(config, runtime_images=runtime_images, image_specs=image_specs)
 
     def _validate(self, config: CiConfig) -> None:
-        self._check("default" in config.venvs, "venvs", "default venv is required")
-        for name, venv in config.venvs.items():
-            for requirement in venv.requirements:
+        self._check("default" in config.envs, "envs", "default env is required")
+        for name, env in config.envs.items():
+            for requirement in env.requirements:
                 self._check(
                     (self.root / requirement).is_file(),
-                    f"venvs.{name}.requirements",
+                    f"envs.{name}.requirements",
                     f"missing file {requirement!r}",
                 )
         for target, platform in config.platforms.items():
@@ -260,9 +260,9 @@ class ConfigReader:
                 self._check(job.id not in seen_ids, f"{where}.id", "duplicate pytest job ID")
                 seen_ids.add(job.id)
                 self._check(
-                    job.venv in config.venvs,
-                    f"{where}.venv",
-                    f"unknown venv {job.venv!r}",
+                    job.env in config.envs,
+                    f"{where}.env",
+                    f"unknown env {job.env!r}",
                 )
                 self._check(job.ranks >= 1, f"{where}.ranks", "must be >= 1")
                 self._check(

@@ -99,12 +99,12 @@ Executor 执行 Plan 中的 Job，Gate 汇总最终结论。`image/` 独立负�
 当前方案由 `ci_config.yml` 统一声明：
 
 - 用例：Pytest 按目录分组，Integration 按 `suite/case_id` 选择。
-- 设置：Job 的 `venv`、`ranks`、设备和超时均来自配置。
+- 设置：Job 的 `env`、`ranks`、设备和超时均来自配置。
 - 镜像：CPU 使用 `cpu-default` host runner，NPU 使用 `npu-a3-cann921` 容器镜像。
 
 `pull_request` 与 `nightly` 目前选择相同的用例和镜像，执行差异见表后说明。
 
-| CI 类型 | 测试类型 | 设备 | 镜像 | 环境（venv） |
+| CI 类型 | 测试类型 | 设备 | 镜像 | 环境（env） |
 |---|---|---|---|---|
 | PR | Pytest：`adapters/llamafactory_v0` | CPU | `cpu-default` | `llamafactory_v0` |
 | PR | Pytest：`adapters/msswift` | CPU | `cpu-default` | `msswift` |
@@ -176,9 +176,9 @@ PR 路由使用 checkout 后的 `HEAD^1...HEAD` 净变更。`pr-code.yml` 只有
 
 | 模块 | 输入 | 输出 | 职责 |
 |---|---|---|---|
-| Planner | `ci_config.yml`、profile / filter | `ExecutionPlan` | 选择 pytest / integration，校验 device，匹配 venv 与 runner，解析镜像 digest |
+| Planner | `ci_config.yml`、profile / filter | `ExecutionPlan` | 选择 pytest / integration，校验 device，匹配 env 与 runner，解析镜像 digest |
 | Matrix | `ExecutionPlan` | `cpu_jobs`、`container_jobs` | 将 Plan 投影为两组 workflow matrix |
-| Consumer | `Job` | `JobResult` | 创建独立 venv，执行 pytest / integration，处理超时并收集 evidence |
+| Consumer | `Job` | `JobResult` | 安装 Job 依赖，执行 pytest / integration，处理超时并收集 evidence |
 | Gate | `ExecutionPlan`、全部 `JobResult` | `GateDecision` | 校验任务一一对应、evidence / artifact 完整，并生成最终结论 |
 
 执行域只消费镜像 digest，不负责镜像构建。Gate 会拒绝缺失、重复、全 skip 或失败的

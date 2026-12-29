@@ -28,7 +28,7 @@ from ...tools.repository import repository_root
 from . import job_support
 from .process import run_stream, timeout_budget
 from .runtime.device_probe import probe_command
-from .runtime.venv_manager import Venv, VenvManager
+from .runtime.environment import install_dependencies, task_environment
 
 
 class ExecutorError(ValueError):
@@ -81,7 +81,6 @@ def _job(plan: ExecutionPlan, job_id: str) -> Job:
 
 
 def _probe_environment(
-    venv: Venv,
     job: Job,
     *,
     root: Path,
@@ -89,9 +88,9 @@ def _probe_environment(
     timeout_seconds: int,
 ) -> tuple[int, bool]:
     return run_stream(
-        probe_command(venv.python, job.runtime.device),
+        probe_command(job.runtime.device),
         cwd=root,
-        environment=venv.environment(),
+        environment=task_environment(),
         log_path=log_path,
         timeout_seconds=timeout_seconds,
     )
@@ -101,23 +100,21 @@ def _prepare_environment(
     job: Job,
     *,
     root: Path,
-    venv_root: Path,
     log_path: Path,
     deadline: float,
-) -> tuple[Venv | None, str, Failure | None]:
+) -> tuple[str, Failure | None]:
     try:
-        venv = VenvManager(root, venv_root, job.runtime.device, log_path, job.runtime.venv).ensure()
+        install_dependencies(root, job.runtime.device, log_path, job.runtime.env)
         limit, limited = timeout_budget(deadline, PROBE_TIMEOUT_SECONDS)
         timeout = Failure("job-timeout", f"job budget exhausted after {job.timeout_minutes} minutes")
         if limit == 0:
-            return venv, "failed", timeout
-        rc, timed_out = _probe_environment(venv, job, root=root, log_path=log_path, timeout_seconds=limit)
+            return "failed", timeout
+        rc, timed_out = _probe_environment(job, root=root, log_path=log_path, timeout_seconds=limit)
         if rc == 0:
-            return venv, "passed", None
+            return "passed", None
         if timed_out and limited:
-            return venv, "failed", timeout
+            return "failed", timeout
         return (
-            venv,
             "infra_error",
             Failure(
                 "environment-probe-timeout" if timed_out else "environment-probe",
@@ -125,11 +122,10 @@ def _prepare_environment(
             ),
         )
     except Exception as exc:  # noqa: BLE001 - every setup failure must produce a result
-        return None, "infra_error", Failure("environment-setup", f"{type(exc).__name__}: {exc}")
+        return "infra_error", Failure("environment-setup", f"{type(exc).__name__}: {exc}")
 
 
 def _task_command(
-    venv: Venv,
     job: Job,
     task: TestTask,
     *,
@@ -140,16 +136,15 @@ def _task_command(
     if isinstance(task.spec, PytestSpec):
         junit = output_dir / "junit" / f"task-{index:02d}.xml"
         junit.parent.mkdir(parents=True, exist_ok=True)
-        return job_support.pytest_command(venv, task.spec, junit), venv.environment(), junit
+        return job_support.pytest_command(task.spec, junit), task_environment(), junit
     return (
-        job_support.integration_command(venv, task.spec, job, root=root, output_dir=output_dir),
-        job_support.integration_environment(venv, root),
+        job_support.integration_command(task.spec, job, root=root, output_dir=output_dir),
+        job_support.integration_environment(root),
         None,
     )
 
 
 def _execute_tasks(
-    venv: Venv,
     job: Job,
     *,
     root: Path,
@@ -167,7 +162,7 @@ def _execute_tasks(
             return "failed", results, junit_paths
         started, junit = time.monotonic(), None
         try:
-            command, environment, junit = _task_command(venv, job, task, index=index, root=root, output_dir=output_dir)
+            command, environment, junit = _task_command(job, task, index=index, root=root, output_dir=output_dir)
             if junit is not None:
                 junit_paths.append(junit)
             exit_code, timed_out = run_stream(
@@ -208,7 +203,6 @@ def execute_job(
     job, root = _job(plan, job_id), root or repository_root()
     output_dir.mkdir(parents=True, exist_ok=True)
     log_path, merged_junit = output_dir / "turbo-ci.log", output_dir / "pytest.xml"
-    venv_root = Path(os.environ.get("CI_VENV_ROOT", Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "turbo-ci-venv"))
     log_path.write_text("", encoding="utf-8")
     started = time.monotonic()
     deadline = started + job.timeout_minutes * 60
@@ -222,18 +216,16 @@ def execute_job(
     )
     write_json(output_dir / JOB_RESULT_FILENAME, provisional.to_dict())
 
-    venv, status, failure = _prepare_environment(
+    status, failure = _prepare_environment(
         job,
         root=root,
-        venv_root=venv_root,
         log_path=log_path,
         deadline=deadline,
     )
     task_results: list[TaskResult] = []
     junit_paths: list[Path] = []
-    if status == "passed" and venv is not None:
+    if status == "passed":
         status, task_results, junit_paths = _execute_tasks(
-            venv,
             job,
             root=root,
             output_dir=output_dir,

@@ -23,7 +23,7 @@ PLANNER_OUTPUT_STATUSES = ("ready", "failed")
 
 
 @dataclass(frozen=True)
-class VenvSpec(Contract):
+class EnvSpec(Contract):
     name: str
     requirements: tuple[str, ...]
     overrides: tuple[str, ...]
@@ -37,7 +37,7 @@ class Runtime(Contract):
     runner_label: str
     container_options: str
     image: ResolvedImage
-    venv: VenvSpec
+    env: EnvSpec
 
 
 @dataclass(frozen=True)
