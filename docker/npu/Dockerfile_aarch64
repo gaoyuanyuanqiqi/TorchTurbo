@@ -98,3 +98,4 @@ RUN if [ -f /etc/ssh/sshd_config ]; then \
         sed -i '/^[[:space:]#]*PasswordAuthentication[[:space:]]/d' /etc/ssh/sshd_config && \
         echo 'PasswordAuthentication no' >> /etc/ssh/sshd_config; \
     fi
+# Validation: mixed PR routing check (configured NPU Dockerfile + code).

@@ -15,6 +15,8 @@ Usage::
 
 from __future__ import annotations
 
+# Validation: mixed PR routing check (configured NPU Dockerfile + code).
+
 import logging
 import os
 from enum import Enum
