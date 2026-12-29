@@ -1,4 +1,4 @@
 -r common.txt
-transformers==5.9.0
-kernels>=0.12.0,<0.13
+# Matches the transformers pin in docker/npu/Dockerfile_aarch64; bump both together.
+transformers==5.23.0
 peft==0.18.1
